@@ -71,7 +71,7 @@ func (m *QualityMirror) copyDependencyEntry(ctx context.Context, source, path st
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("unsupported dependency file %s", path)
 	}
-	return copyFile(path, destination, info.Mode().Perm())
+	return copyFile(path, destination, info.Mode().Perm(), info.ModTime())
 }
 
 func copyDependencyLink(source, path, destination string) error {

@@ -171,7 +171,12 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 	if gate.Timeout <= 0 {
 		gate.Timeout = (config.QualityConfig{}).TimeoutForLevel(gate.Level)
 	}
-	command := process.Command{Executable: gate.Command[0], Args: gate.Command[1:], Label: "gate " + gate.Name, Dir: dir, Environment: gateEnvironment(gate.Environment), ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
+	environment := gateEnvironment(gate.Environment)
+	if err := prepareCargoTarget(root, gate, environment); err != nil {
+		result.Status, result.Detail = Error, redactGateOutput(err.Error(), gate)
+		return finish()
+	}
+	command := process.Command{Executable: gate.Command[0], Args: gate.Command[1:], Label: "gate " + gate.Name, Dir: dir, Environment: environment, ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
 	if local != "" && e.WorkRoot != "" {
 		relative, _ := filepath.Rel(root, local)
 		command.Executable = filepath.Join(e.WorkRoot, relative)

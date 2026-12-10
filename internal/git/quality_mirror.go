@@ -96,15 +96,18 @@ func (m *QualityMirror) copyIn(relative string) error {
 	if !info.Mode().IsRegular() {
 		return nil
 	}
-	return copyFile(from, to, info.Mode().Perm())
+	return copyFile(from, to, info.Mode().Perm(), info.ModTime())
 }
 
-func copyFile(from, to string, mode os.FileMode) error {
+func copyFile(from, to string, mode os.FileMode, modified time.Time) error {
 	data, err := os.ReadFile(from)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, data, mode)
+	if err := os.WriteFile(to, data, mode); err != nil {
+		return err
+	}
+	return os.Chtimes(to, modified, modified)
 }
 
 // Sync copies gate-made edits back to the project. Existing inputs are updated
