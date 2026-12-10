@@ -85,6 +85,8 @@ type Executor struct {
 	WorkRoot string
 	// LogDir is a run-scoped directory under root/.ouro/runs.
 	LogDir string
+	// MaxParallel bounds active gates. Zero keeps legacy concurrency except for Rust.
+	MaxParallel int
 }
 
 func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel bool, declaredOutputs ...string) []Result {
@@ -92,12 +94,32 @@ func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel b
 		ctx = context.Background()
 	}
 	results := make([]Result, len(gates))
-	if parallel {
-		var wg sync.WaitGroup
-		for i := range gates {
-			wg.Add(1)
-			go func(i int) { defer wg.Done(); results[i] = e.run(ctx, root, gates[i], declaredOutputs) }(i)
+	limit := e.MaxParallel
+	if limit <= 0 {
+		limit = len(gates)
+		for _, gate := range gates {
+			if gate.Language == "rust" {
+				limit = 1
+				break
+			}
 		}
+	}
+	if parallel && limit > 1 {
+		var wg sync.WaitGroup
+		queue := make(chan int)
+		for worker := 0; worker < limit && worker < len(gates); worker++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range queue {
+					results[i] = e.run(ctx, root, gates[i], declaredOutputs)
+				}
+			}()
+		}
+		for i := range gates {
+			queue <- i
+		}
+		close(queue)
 		wg.Wait()
 	} else {
 		for i := range gates {
@@ -111,6 +133,10 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 	started := time.Now().UTC()
 	result := Result{Name: gate.Name, Level: gate.Level, Category: gate.Category, Required: gate.Required, Command: append([]string(nil), gate.Command...), StartedAt: started, ExitCode: -1, Tool: gate.Tool, Language: gate.Language, Profile: gate.Profile, ProfileVersion: gate.ProfileVersion, ComponentRoot: gate.ComponentRoot}
 	finish := func() Result { result.FinishedAt = time.Now().UTC(); return result }
+	if ctx.Err() != nil {
+		result.Status, result.Detail = Cancelled, "process cancelled before gate start"
+		return finish()
+	}
 	if err := validateGateExecution(gate); err != "" {
 		result.Status, result.Detail, result.Fresh = Error, err, false
 		return finish()

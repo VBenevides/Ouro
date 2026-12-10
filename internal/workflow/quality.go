@@ -456,7 +456,11 @@ func executeFormattingStages(ctx context.Context, options QualityOptions, stages
 }
 
 func executeQualityStage(ctx context.Context, options QualityOptions, stage qualityStageGates, coveragePath string, runner process.ProgressRunner, plan quality.Plan, execution *qualityExecution) ([]gates.Result, error) {
-	stageResults := gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options)}.Run(ctx, options.Root, stage.selected, stage.generic.Parallel, qualityDeclaredOutputs(plan)...)
+	limit := 0
+	if options.Config.Quality.MaxParallelGates != nil {
+		limit = *options.Config.Quality.MaxParallelGates
+	}
+	stageResults := gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options), MaxParallel: limit}.Run(ctx, options.Root, stage.selected, stage.generic.Parallel, qualityDeclaredOutputs(plan)...)
 	if err := execution.mirror.Sync(ctx); err != nil {
 		stageResults = append(stageResults, qualityErrorResult("quality-input-sync", stage.level, "system", true, err))
 	}

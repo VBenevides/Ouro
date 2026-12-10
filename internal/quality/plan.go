@@ -763,14 +763,15 @@ func configurationIdentity(cfg config.Config) (ConfigurationIdentity, error) {
 	input := map[string]any{
 		"configuration_version": cfg.Version,
 		"quality": map[string]any{
-			"schema_version": config.QualitySchemaVersion,
-			"policy_mode":    cfg.EffectiveQualityPolicy(),
-			"profile":        cfg.Quality.Profile,
-			"timeouts":       cfg.Quality.Timeouts,
-			"fast":           sanitizedGateList(cfg.Quality.Fast),
-			"deep":           sanitizedGateList(cfg.Quality.Deep),
-			"strict":         sanitizedGateList(cfg.Quality.Strict),
-			"codeql":         cfg.Quality.CodeQL,
+			"schema_version":     config.QualitySchemaVersion,
+			"policy_mode":        cfg.EffectiveQualityPolicy(),
+			"profile":            cfg.Quality.Profile,
+			"timeouts":           cfg.Quality.Timeouts,
+			"max_parallel_gates": cfg.Quality.MaxParallelGates,
+			"fast":               sanitizedGateList(cfg.Quality.Fast),
+			"deep":               sanitizedGateList(cfg.Quality.Deep),
+			"strict":             sanitizedGateList(cfg.Quality.Strict),
+			"codeql":             cfg.Quality.CodeQL,
 			"sonar": map[string]any{
 				"timeout":    cfg.Quality.Sonar.Timeout,
 				"executable": cfg.Quality.Sonar.Executable, "enabled": cfg.Quality.Sonar.Enabled,

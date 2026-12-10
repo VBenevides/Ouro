@@ -56,6 +56,7 @@ type QualityConfig struct {
 	PolicyMode          QualityPolicyMode `yaml:"policy_mode,omitempty"`
 	Profile             string            `yaml:"profile"`
 	KeepArtifactsWindow int               `yaml:"keep_artifacts_window"`
+	MaxParallelGates    *int              `yaml:"max_parallel_gates,omitempty"`
 	Timeouts            QualityTimeouts   `yaml:"timeouts"`
 	Fast                GateList          `yaml:"fast"`
 	Deep                GateList          `yaml:"deep"`
@@ -314,6 +315,9 @@ func validateQuality(version int, quality QualityConfig) error {
 }
 
 func validateQualityVersion(version int, quality QualityConfig) error {
+	if quality.MaxParallelGates != nil && *quality.MaxParallelGates <= 0 {
+		return errors.New("quality.max_parallel_gates must be positive")
+	}
 	if quality.KeepArtifactsWindow < 0 {
 		return errors.New("quality.keep_artifacts_window must not be negative")
 	}
