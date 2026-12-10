@@ -589,7 +589,7 @@ func persistQualityFindings(options QualityOptions, source string, result gates.
 func finishQuality(options QualityOptions, execution qualityExecution, runErr error) (QualityResult, error) {
 	results := execution.results
 	gates.Sort(results)
-	status := qualityReportStatus(results, runErr)
+	status := plannedQualityReportStatus(options.Root, execution.plan, results, runErr)
 	fresh := true
 	for _, result := range results {
 		fresh = fresh && result.Fresh && !result.Stale
