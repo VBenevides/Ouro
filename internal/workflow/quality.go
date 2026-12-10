@@ -406,6 +406,17 @@ func executeQualityStages(ctx context.Context, options QualityOptions, stages []
 		return execution, fmt.Errorf("snapshot quality inputs before gates: %w", err)
 	}
 	execution.snapshotBefore = "sha256:" + before.Hash
+	recovery, recoveryErr := ouroGit.RecoverQualityMirrors(options.Root, options.Config.Quality.ScratchDir)
+	if options.Progress != nil && (len(recovery.Removed) > 0 || recovery.BytesFreed > 0) {
+		_, _ = fmt.Fprintf(options.Progress, "Recovered %d abandoned quality input mirror(s), freed %d bytes\n", len(recovery.Removed), recovery.BytesFreed)
+	}
+	var recoveryResults []gates.Result
+	if recoveryErr != nil {
+		recoveryResults = append(recoveryResults, qualityErrorResult("quality-input-recovery", "fast", "system", false, recoveryErr))
+	}
+	for _, failure := range recovery.Failures {
+		recoveryResults = append(recoveryResults, qualityErrorResult("quality-input-recovery", "fast", "system", false, failure))
+	}
 	mirror, err := ouroGit.NewQualityMirrorIn(ctx, options.Root, options.Config.Quality.ScratchDir)
 	if err != nil {
 		return execution, fmt.Errorf("prepare non-ignored quality inputs: %w", err)
@@ -421,6 +432,7 @@ func executeQualityStages(ctx context.Context, options QualityOptions, stages []
 		execution.results, execution.unavailable = checkQualityReadiness(ctx, options, stages, plan)
 		execution.prerequisites = qualityPrerequisites(plan, execution.unavailable)
 	}
+	execution.results = append(execution.results, recoveryResults...)
 	executeFormattingStages(ctx, options, stages, runner, plan, &execution)
 	var executionErr error
 	for _, stage := range stages {

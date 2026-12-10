@@ -55,6 +55,12 @@ func newQualityMirrorIn(ctx context.Context, source, scratchDir string, mkdirTem
 	if err := ctx.Err(); err != nil {
 		return nil, errors.Join(err, os.RemoveAll(root))
 	}
+	if err := writeQualityOwner(root, source); err != nil {
+		return nil, errors.Join(fmt.Errorf("record quality mirror owner: %w", err), os.RemoveAll(root), os.Remove(qualityOwnerPath(root)))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(root), os.Remove(qualityOwnerPath(root)))
+	}
 	mirror := &QualityMirror{Root: root, source: source, files: make(map[string]bool, len(files))}
 	for _, relative := range files {
 		if err := ctx.Err(); err != nil {
@@ -71,7 +77,14 @@ func newQualityMirrorIn(ctx context.Context, source, scratchDir string, mkdirTem
 	return mirror, nil
 }
 
-func (m *QualityMirror) Close() error { return os.RemoveAll(m.Root) }
+func (m *QualityMirror) Close() error {
+	removeErr := os.RemoveAll(m.Root)
+	ownerErr := os.Remove(qualityOwnerPath(m.Root))
+	if errors.Is(ownerErr, fs.ErrNotExist) {
+		ownerErr = nil
+	}
+	return errors.Join(removeErr, ownerErr)
+}
 
 func (m *QualityMirror) copyIn(relative string) error {
 	from, to := filepath.Join(m.source, filepath.FromSlash(relative)), filepath.Join(m.Root, filepath.FromSlash(relative))
