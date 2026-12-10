@@ -212,6 +212,19 @@ history before assigning ownership or moving files.
 `STALE`, `ERROR`, and `CANCELLED` exit 1. Advisory failures remain visible as
 warnings and are not clean passes.
 
+### Configured paths
+
+Ouro expands a path only in these fields:
+
+- The first word of a gate command, and the `quality.codeql.executable` and `quality.sonar.executable` values.
+- The value of `--file` in a `cargo audit` gate command.
+
+Three forms work, and only at the start of the value: `~`, `$HOME`, and `${ROOT}`.
+`${ROOT}` is the project mirror during a gate run, so a lock file stays inside the mirror.
+A relative `--file` value also resolves inside the mirror.
+Ouro does not use a shell. A path with spaces stays one argument.
+An unset home directory or any other `$` or `~` form stops the gate with an error that names the value.
+
 ## External tools and services
 
 Provisioning and service lifecycle actions are explicit and operator-supplied:

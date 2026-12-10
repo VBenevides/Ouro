@@ -178,7 +178,16 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 		result.Status, result.Detail = Error, redactGateOutput(err.Error(), gate)
 		return finish()
 	}
-	command := process.Command{Executable: gate.Command[0], Args: gate.Command[1:], Label: "gate " + gate.Name, Dir: dir, Environment: environment, ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
+	expansionRoot := root
+	if e.WorkRoot != "" {
+		expansionRoot = e.WorkRoot
+	}
+	expanded, err := expandGateCommand(gate, expansionRoot)
+	if err != nil {
+		result.Status, result.Detail = Error, "resolve configured path: "+redactGateOutput(err.Error(), gate)
+		return finish()
+	}
+	command := process.Command{Executable: expanded[0], Args: expanded[1:], Label: "gate " + gate.Name, Dir: dir, Environment: environment, ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
 	if managedAdvisoryGate(gate) && e.advisory != nil {
 		if e.advisory.err != "" {
 			result.Status, result.Detail = Error, e.advisory.err
@@ -458,4 +467,34 @@ func Existing(path string) bool {
 		return err == nil
 	}
 	return false
+}
+
+// expandGateCommand expands the executable and any cargo audit --file value.
+// root is the directory where the gate runs, so ${ROOT} stays inside a mirror.
+func expandGateCommand(gate Gate, root string) ([]string, error) {
+	command := append([]string(nil), gate.Command...)
+	executable, err := process.ExpandConfiguredPath(command[0], root)
+	if err != nil {
+		return nil, err
+	}
+	command[0] = executable
+	if !isCargoAudit(gate) {
+		return command, nil
+	}
+	for i := 1; i < len(command); i++ {
+		switch {
+		case command[i] == "--file" && i+1 < len(command):
+			if command[i+1], err = process.ExpandConfiguredPath(command[i+1], root); err != nil {
+				return nil, err
+			}
+			i++
+		case strings.HasPrefix(command[i], "--file="):
+			value, err := process.ExpandConfiguredPath(strings.TrimPrefix(command[i], "--file="), root)
+			if err != nil {
+				return nil, err
+			}
+			command[i] = "--file=" + value
+		}
+	}
+	return command, nil
 }

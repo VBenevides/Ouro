@@ -488,6 +488,11 @@ func (state *plannerState) resolveExecutable(base, componentRoot string) (string
 	if lookup == nil {
 		lookup = exec.LookPath
 	}
+	expanded, err := process.ExpandConfiguredPath(base, state.root)
+	if err != nil {
+		return "", err
+	}
+	base = expanded
 	candidate := base
 	if (filepath.IsAbs(base) || strings.ContainsAny(base, `/\\`)) && !filepath.IsAbs(candidate) {
 		candidate = filepath.Join(componentRoot, candidate)

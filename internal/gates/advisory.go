@@ -72,11 +72,16 @@ func (e Executor) prepareAdvisoryDatabase(ctx context.Context, root string, sele
 	if e.WorkRoot != "" {
 		dir = e.WorkRoot
 	}
+	executable, err := process.ExpandConfiguredPath(audits[0].Command[0], dir)
+	if err != nil {
+		state.err = "advisory database preparation failed: resolve configured path: " + redact(err.Error())
+		return state
+	}
 	timeout := audits[0].Timeout
 	if timeout <= 0 {
 		timeout = (config.QualityConfig{}).TimeoutForLevel(audits[0].Level)
 	}
-	result := runner.Run(ctx, process.Command{Executable: audits[0].Command[0], Args: []string{"audit", "--db", state.database, "fetch"}, Label: "advisory database fetch", Dir: dir, Environment: gateEnvironment(nil), ClearEnv: true, Timeout: timeout, Progress: e.Progress})
+	result := runner.Run(ctx, process.Command{Executable: executable, Args: []string{"audit", "--db", state.database, "fetch"}, Label: "advisory database fetch", Dir: dir, Environment: gateEnvironment(nil), ClearEnv: true, Timeout: timeout, Progress: e.Progress})
 	if result.Status != process.StatusPass {
 		detail := result.Err
 		if detail == "" {

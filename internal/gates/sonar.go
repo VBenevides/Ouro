@@ -148,6 +148,10 @@ func RunSonar(ctx context.Context, root string, cfg config.SonarConfig, runner p
 	if executable == "" {
 		executable = "sonar-scanner"
 	}
+	executable, pathErr := process.ExpandConfiguredPath(executable, root)
+	if pathErr != nil {
+		return SonarOutcome{}, fmt.Errorf("sonar executable path invalid: %w", pathErr)
+	}
 	if client == nil {
 		client = &http.Client{Timeout: sonarHTTPTimeout}
 	}

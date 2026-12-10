@@ -80,7 +80,16 @@ func RunCodeQL(ctx context.Context, root string, cfg config.CodeQLConfig, runner
 	if executable == "" {
 		executable = "codeql"
 	}
+	pathRoot := root
+	if cfg.SourceRoot != "" {
+		pathRoot = cfg.SourceRoot
+	}
+	executable, pathErr := process.ExpandConfiguredPath(executable, pathRoot)
 	base := newCodeQLResult(executable, cfg)
+	if pathErr != nil {
+		base.Status, base.Detail = Error, "CodeQL executable path invalid: "+redact(pathErr.Error())
+		return finishCodeQL(CodeQLOutcome{Result: base, Stage: "tool"}), nil
+	}
 	if snapshot, snapshotErr := snapshotHash(root, declaredOutputs...); snapshotErr == nil {
 		base.ProjectSnapshot = snapshot
 		base.InputHash, _ = EffectiveInputHash(root, Gate{Name: "codeql", Level: "deep", Category: "security", Required: cfg.Required, Command: []string{executable, cfg.Language}, Tool: "codeql", DeclaredInputs: map[string]string{"tool_version": cfg.Version}}, snapshot)
