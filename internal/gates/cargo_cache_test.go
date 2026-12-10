@@ -193,3 +193,68 @@ func TestRealCargoReusesAndInvalidatesPersistentCacheAcrossSourceCopies(t *testi
 		t.Fatalf("source change did not invalidate cache:\n%s", changed)
 	}
 }
+
+func cargoMirrorBuildWith(t *testing.T, source, cache string, environment []string, arguments ...string) string {
+	t.Helper()
+	mirror, err := ouroGit.NewQualityMirror(context.Background(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = mirror.Close() }()
+	command := exec.Command("cargo", append([]string{"build", "--offline", "-v"}, arguments...)...)
+	command.Dir = mirror.Root
+	command.Env = append(append(os.Environ(), "CARGO_TARGET_DIR="+cache, "CARGO_HOME="+filepath.Join(cache, "home")), environment...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("build failed in %s: %v\n%s", mirror.Root, err, output)
+	}
+	return string(output)
+}
+
+func TestRealCargoCacheInvalidatesFeatureProfileDependencyAndToolchain(t *testing.T) {
+	if _, err := exec.LookPath("cargo"); err != nil {
+		t.Skip("cargo is unavailable")
+	}
+	cache := filepath.Join(t.TempDir(), "target")
+	source := cargoSource(t, "pub fn value() -> u8 { 1 }\n")
+	manifest := "[package]\nname = \"cache_probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\nextra = []\n\n[dependencies]\nhelper = { path = \"helper\" }\n"
+	for name, content := range map[string]string{
+		"Cargo.toml":        manifest,
+		"src/lib.rs":        "pub fn value() -> u8 { helper::value() }\n",
+		"helper/Cargo.toml": "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+		"helper/src/lib.rs": "pub fn value() -> u8 { 1 }\n",
+	} {
+		path := filepath.Join(source, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil || os.WriteFile(path, []byte(content), 0o600) != nil {
+			t.Fatalf("write %s failed", name)
+		}
+	}
+	cargoMirrorBuildWith(t, source, cache, nil)
+	if warm := cargoMirrorBuildWith(t, source, cache, nil); strings.Contains(warm, "Compiling") {
+		t.Fatalf("baseline was not warm:\n%s", warm)
+	}
+	if output := cargoMirrorBuildWith(t, source, cache, nil, "--features", "extra"); !strings.Contains(output, "Compiling cache_probe") {
+		t.Fatalf("feature change did not rebuild:\n%s", output)
+	}
+	if output := cargoMirrorBuildWith(t, source, cache, nil, "--release"); !strings.Contains(output, "Compiling cache_probe") {
+		t.Fatalf("profile change did not rebuild:\n%s", output)
+	}
+	if err := os.WriteFile(filepath.Join(source, "helper", "src", "lib.rs"), []byte("pub fn value() -> u8 { 2 }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if output := cargoMirrorBuildWith(t, source, cache, nil); !strings.Contains(output, "Compiling helper") {
+		t.Fatalf("dependency change did not rebuild:\n%s", output)
+	}
+	realRustc, err := exec.LookPath("rustc")
+	if err != nil {
+		t.Skip("rustc is unavailable")
+	}
+	wrapper := filepath.Join(t.TempDir(), "rustc-wrapper")
+	script := "#!/bin/sh\nif [ \"$1\" = \"-vV\" ]; then\n  \"" + realRustc + "\" \"$@\" | sed 's/^release: .*/release: 0.0.0-ouro-cache-test/'\n  exit 0\nfi\nexec \"" + realRustc + "\" \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if output := cargoMirrorBuildWith(t, source, cache, []string{"RUSTC=" + wrapper}); !strings.Contains(output, "Compiling cache_probe") {
+		t.Fatalf("toolchain identity change did not rebuild:\n%s", output)
+	}
+}
