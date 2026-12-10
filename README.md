@@ -205,6 +205,20 @@ Artifact writers use these locations:
 - Scanner integrations keep shared state under `.ouro/quality/`.
 - Agent shell commands control their own redirections. CLI storage rules cannot constrain those commands.
 
+### Group old runs
+
+Run `ouro runs group [--root PATH] [--size 10] [--keep 2] [--dry-run]` to move
+completed runs into folders such as `.ouro/runs/runs-001_010/`.
+
+- A group moves only when every run number in its window exists and every run is complete.
+- The newest `--keep` runs stay at the root of `.ouro/runs`. A group with one of them stays whole.
+- Duplicate run numbers and occupied destinations stop the command before any move.
+- `--dry-run` lists the moves and changes nothing. A repeated call moves nothing more.
+- Stored paths in `result.json` do not change. Ouro finds a grouped run by its run ID.
+- Run history, baseline selection, `keep_artifacts_window`, and new run numbers include grouped runs.
+- An interrupted command leaves every run readable. Run it again to finish.
+- Group folder names use at least three digits and grow with the run number, for example `runs-0991_1000`.
+
 Loose files from earlier sessions do not identify their writer. Check command
 history before assigning ownership or moving files.
 

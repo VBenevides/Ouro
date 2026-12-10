@@ -34,7 +34,7 @@ func PruneRunArtifacts(root, currentRunID string, window int) error {
 	if err != nil {
 		return err
 	}
-	ids, err := qualityHistoryRunIDs(entries, "")
+	ids, err := qualityHistoryRunIDs(canonical, entries, "")
 	if err != nil {
 		return err
 	}

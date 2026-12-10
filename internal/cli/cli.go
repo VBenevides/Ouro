@@ -27,7 +27,7 @@ import (
 	"github.com/VBenevides/Ouro/internal/workflow"
 )
 
-var commands = []string{"help", "version", "init", "doctor", "quality", "setup", "tools", "services", "skill", "update"}
+var commands = []string{"help", "version", "init", "doctor", "quality", "runs", "setup", "tools", "services", "skill", "update"}
 
 var sonarProjectEnsurer = gates.EnsureSonarProject
 
@@ -48,6 +48,7 @@ var helpEntries = map[string]helpEntry{
 	"init":     {"initialize or refresh Ouro quality metadata in an existing project", "ouro init [--force] [--level LEVEL] [--root PATH]", "--root PATH      project root (default: current directory)\n--force          refresh existing configuration and detected integrations\n--level LEVEL    fast, deep, or strict; defaults to fast"},
 	"doctor":   {"check configuration, language coverage, Git, tools, and quality preflight", "ouro doctor [--root PATH] [--json]", "--root PATH  project root\n--json       write machine-readable diagnostics and a quality plan"},
 	"quality":  {"run configured quality gates or inspect readiness", "ouro quality [--root PATH] [--stage STAGE] [--item [NAME]] [--run-id ID] [--plan] [--json]", "--root PATH   project root (default: current directory)\n--stage STAGE  fast, deep (fast + deep), or strict (fast + deep + strict); defaults to quality.profile or fast\n--item [NAME] exact configured gate name; repeatable or comma-separated; omit NAME to list all project items without execution\n--run-id ID    durable quality run ID; generated when omitted\n--plan         report gate discovery and local readiness without running gates\n--json         write the item list, plan, or completed run result as JSON"},
+	"runs":     {"group completed quality runs into folders", "ouro runs group [--root PATH] [--size N] [--keep N] [--dry-run]", "--root PATH  project root (default: current directory)\n--size N     runs in each group folder (default: 10)\n--keep N     newest runs that stay at the root (default: 2)\n--dry-run    list the moves without changing files"},
 	"skill":    {"print the embedded ouro-quality SKILL.md", "ouro skill", "none"},
 	"update":   {"update Ouro from the main branch on GitHub (needs git and go)", "ouro update [--check]", "--check  report whether main has a newer VERSION without installing it"},
 	"setup":    {"run explicit tool provisioning guidance or a supplied setup executable", "ouro setup [--root PATH] --tool NAME [--executable PATH] [--arg ARG]...", "--root PATH       project root (default: current directory)\n--tool NAME       tool to provision\n--executable PATH explicit setup executable\n--arg ARG         executable argument; repeatable"},
@@ -86,6 +87,8 @@ func Run(args []string, out, errOut io.Writer) int {
 		return runDoctor(args[1:], out, errOut)
 	case "quality":
 		return runQuality(args[1:], out, errOut)
+	case "runs":
+		return runRuns(args[1:], out, errOut)
 	case "setup":
 		return runSetup(args[1:], out, errOut)
 	case "tools":
