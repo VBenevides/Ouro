@@ -202,6 +202,9 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 	result.OutputTruncated = processResult.StdoutTruncated || processResult.StderrTruncated
 	result.Detail = redactGateOutput(processResult.Err, gate)
 	result.Status, result.Detail = classifyGateResult(processResult, gate)
+	if processResult.Status == process.StatusTimeout {
+		result.Detail = redactGateOutput(fmt.Sprintf("process timed out: command %q exceeded the configured %s limit for gate %s", filepath.Base(command.Executable), gate.Timeout, gate.Name), gate)
+	}
 	finishGateLogs(outputs, processResult, &result, logErr)
 	return finish()
 }
