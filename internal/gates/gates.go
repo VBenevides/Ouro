@@ -87,6 +87,7 @@ type Executor struct {
 	LogDir string
 	// MaxParallel bounds active gates. Zero keeps legacy concurrency except for Rust.
 	MaxParallel int
+	advisory    *advisoryState
 }
 
 func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel bool, declaredOutputs ...string) []Result {
@@ -94,6 +95,7 @@ func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel b
 		ctx = context.Background()
 	}
 	results := make([]Result, len(gates))
+	e.advisory = e.prepareAdvisoryDatabase(ctx, root, gates)
 	limit := e.MaxParallel
 	if limit <= 0 {
 		limit = len(gates)
@@ -177,6 +179,16 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 		return finish()
 	}
 	command := process.Command{Executable: gate.Command[0], Args: gate.Command[1:], Label: "gate " + gate.Name, Dir: dir, Environment: environment, ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
+	if managedAdvisoryGate(gate) && e.advisory != nil {
+		if e.advisory.err != "" {
+			result.Status, result.Detail = Error, e.advisory.err
+			if strings.Contains(e.advisory.err, "cancelled") {
+				result.Status = Cancelled
+			}
+			return finish()
+		}
+		command.Args = advisoryCommandArguments(command.Args, e.advisory.database)
+	}
 	if local != "" && e.WorkRoot != "" {
 		relative, _ := filepath.Rel(root, local)
 		command.Executable = filepath.Join(e.WorkRoot, relative)
