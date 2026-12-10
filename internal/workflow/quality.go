@@ -406,7 +406,7 @@ func executeQualityStages(ctx context.Context, options QualityOptions, stages []
 		return execution, fmt.Errorf("snapshot quality inputs before gates: %w", err)
 	}
 	execution.snapshotBefore = "sha256:" + before.Hash
-	mirror, err := ouroGit.NewQualityMirror(ctx, options.Root)
+	mirror, err := ouroGit.NewQualityMirrorIn(ctx, options.Root, options.Config.Quality.ScratchDir)
 	if err != nil {
 		return execution, fmt.Errorf("prepare non-ignored quality inputs: %w", err)
 	}

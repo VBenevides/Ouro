@@ -57,6 +57,7 @@ type QualityConfig struct {
 	Profile             string            `yaml:"profile"`
 	KeepArtifactsWindow int               `yaml:"keep_artifacts_window"`
 	MaxParallelGates    *int              `yaml:"max_parallel_gates,omitempty"`
+	ScratchDir          string            `yaml:"scratch_dir,omitempty"`
 	Timeouts            QualityTimeouts   `yaml:"timeouts"`
 	Fast                GateList          `yaml:"fast"`
 	Deep                GateList          `yaml:"deep"`

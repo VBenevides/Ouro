@@ -25,6 +25,16 @@ type QualityMirror struct {
 }
 
 func NewQualityMirror(ctx context.Context, source string) (*QualityMirror, error) {
+	return NewQualityMirrorIn(ctx, source, "")
+}
+
+// NewQualityMirrorIn uses scratchDir, relative to source when not absolute.
+// An empty scratchDir uses the operating system temporary directory.
+func NewQualityMirrorIn(ctx context.Context, source, scratchDir string) (*QualityMirror, error) {
+	return newQualityMirrorIn(ctx, source, scratchDir, os.MkdirTemp)
+}
+
+func newQualityMirrorIn(ctx context.Context, source, scratchDir string, mkdirTemp func(string, string) (string, error)) (*QualityMirror, error) {
 	source, err := filepath.Abs(source)
 	if err != nil {
 		return nil, err
@@ -33,9 +43,17 @@ func NewQualityMirror(ctx context.Context, source string) (*QualityMirror, error
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.MkdirTemp("", "ouro-inputs-")
+	if scratchDir == "" {
+		scratchDir = os.TempDir()
+	} else if !filepath.IsAbs(scratchDir) {
+		scratchDir = filepath.Join(source, scratchDir)
+	}
+	root, err := mkdirTemp(scratchDir, "ouro-inputs-")
 	if err != nil {
-		return nil, fmt.Errorf("create quality input mirror: %w", err)
+		return nil, fmt.Errorf("create quality input mirror in %q (set quality.scratch_dir to a writable directory): %w", scratchDir, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(root))
 	}
 	mirror := &QualityMirror{Root: root, source: source, files: make(map[string]bool, len(files))}
 	for _, relative := range files {

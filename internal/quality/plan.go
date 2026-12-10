@@ -768,6 +768,7 @@ func configurationIdentity(cfg config.Config) (ConfigurationIdentity, error) {
 			"profile":            cfg.Quality.Profile,
 			"timeouts":           cfg.Quality.Timeouts,
 			"max_parallel_gates": cfg.Quality.MaxParallelGates,
+			"scratch_dir":        cfg.Quality.ScratchDir,
 			"fast":               sanitizedGateList(cfg.Quality.Fast),
 			"deep":               sanitizedGateList(cfg.Quality.Deep),
 			"strict":             sanitizedGateList(cfg.Quality.Strict),
