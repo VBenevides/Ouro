@@ -290,11 +290,17 @@ func (e *sonarExecution) scannerConfig() ([]string, string, error) {
 			args = append(args, "-D"+argument.key+"="+argument.value)
 		}
 	}
+	coverageConfigured := e.settingsConfigureCoverage()
 	if _, supplied := e.settings.properties["sonar.go.coverage.reportPaths"]; !supplied && e.cfg.GoCoveragePath != "" {
 		if _, err := os.Stat(e.cfg.GoCoveragePath); err != nil {
 			return nil, "", fmt.Errorf("go coverage report unavailable: %v", err)
 		}
 		args = append(args, "-Dsonar.go.coverage.reportPaths="+e.cfg.GoCoveragePath)
+		coverageConfigured = true
+	}
+	e.report.CoverageInput = SonarCoverageNotConfigured
+	if coverageConfigured {
+		e.report.CoverageInput = SonarCoverageConfigured
 	}
 	token := ""
 	if e.cfg.TokenEnv != "" {
@@ -368,9 +374,14 @@ func (e *sonarExecution) runAnalysis(taskID, token string) SonarOutcome {
 func (e *sonarExecution) collectMetrics(baseURL, token string) bool {
 	metrics, err := sonarMeasures(e.ctx, e.client, baseURL, e.cfg.ProjectKey, e.analysisBranch, token)
 	if err == nil {
-		e.result.Detail += "; " + formatSonarOverallMetrics(e.branch, metrics)
+		e.result.Detail += "; " + e.overallMetricsDetail(metrics)
 		overall := sonarOverallMetricsReport(e.branch, metrics)
 		e.report.OverallCode = &overall
+		if e.report.CoverageInput == SonarCoverageConfigured && overall.Coverage == nil {
+			warning := "coverage report was configured, but Sonar returned no coverage measure; the import is unverified"
+			e.result.Detail += "; " + warning
+			e.report.Warnings = append(e.report.Warnings, warning)
+		}
 		return false
 	}
 	if errors.Is(err, context.Canceled) {
@@ -911,6 +922,20 @@ func redactSonarHotspot(hotspot *SonarHotspot, token, rawURL string) {
 	hotspot.Message = redactSonarDiagnostic(hotspot.Message, token, rawURL)
 	hotspot.Status = boundedSonarField(hotspot.Status)
 	hotspot.VulnerabilityProbability = boundedSonarField(hotspot.VulnerabilityProbability)
+}
+
+// overallMetricsDetail hides coverage values when no coverage report was configured.
+func (e *sonarExecution) overallMetricsDetail(metrics map[string]string) string {
+	if e.report.CoverageInput != SonarCoverageNotConfigured {
+		return formatSonarOverallMetrics(e.branch, metrics)
+	}
+	values := cloneSonarMeasures(metrics)
+	for _, key := range []string{"coverage", "lines_to_cover", "uncovered_lines"} {
+		delete(values, key)
+	}
+	detail := formatSonarOverallMetrics(e.branch, values)
+	detail = strings.Replace(detail, "coverage=N/A", "coverage=not measured (no coverage report configured)", 1)
+	return strings.Replace(detail, "lines-to-cover=N/A, uncovered-lines=N/A", "lines-to-cover=not measured, uncovered-lines=not measured", 1)
 }
 
 func formatSonarOverallMetrics(branch string, values map[string]string) string {
