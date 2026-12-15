@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,8 @@ var (
 	qualityLookup func(string) (string, error)
 	installRunner process.Runner
 	probeRunner   process.Runner
+	installClient *http.Client
+	lookupSpec    = provision.Lookup
 )
 
 type missingTool struct {
@@ -96,7 +99,7 @@ func reportMissing(errOut io.Writer, missing []missingTool, installing bool) {
 	}
 	_, _ = fmt.Fprintf(errOut, "ouro quality: missing tools: %s\n", strings.Join(names, "; "))
 	for _, tool := range missing {
-		if _, ok := provision.Lookup(tool.Name); ok && !installing {
+		if _, ok := lookupSpec(tool.Name); ok && !installing {
 			_, _ = fmt.Fprintf(errOut, "  %s: --install-missing installs it under .ouro/tools\n", tool.Name)
 		} else {
 			_, _ = fmt.Fprintf(errOut, "  %s: %s\n", tool.Name, provision.Guidance(tool.Name))
@@ -122,7 +125,7 @@ func resolveMissing(root string, cfg config.Config, stage string, items []string
 	}
 	specs := make([]provision.Spec, 0, len(missing))
 	for _, tool := range missing {
-		if spec, ok := provision.Lookup(tool.Name); ok {
+		if spec, ok := lookupSpec(tool.Name); ok {
 			specs = append(specs, spec)
 		}
 	}
@@ -132,7 +135,7 @@ func resolveMissing(root string, cfg config.Config, stage string, items []string
 	if lookup == nil {
 		lookup = exec.LookPath
 	}
-	if err := (provision.Installer{Root: root, Runner: installRunner, Lookup: lookup, Progress: out}).Install(ctx, specs); err != nil {
+	if err := (provision.Installer{Root: root, Runner: installRunner, Lookup: lookup, Progress: out, Client: installClient}).Install(ctx, specs); err != nil {
 		_, _ = fmt.Fprintf(errOut, "ouro quality: %v\nNo gate ran.\n", err)
 		return 1
 	}

@@ -1,11 +1,18 @@
 package cli
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -73,9 +80,42 @@ func lookupOnly(found ...string) func(string) (string, error) {
 func withMachine(t *testing.T, lookup func(string) (string, error), runner process.Runner) {
 	t.Helper()
 	t.Setenv("PATH", os.Getenv("PATH"))
-	oldLookup, oldRunner, oldProbe := qualityLookup, installRunner, probeRunner
+	oldLookup, oldRunner, oldProbe, oldClient, oldSpec := qualityLookup, installRunner, probeRunner, installClient, lookupSpec
 	qualityLookup, installRunner, probeRunner = lookup, runner, versionProbe{}
-	t.Cleanup(func() { qualityLookup, installRunner, probeRunner = oldLookup, oldRunner, oldProbe })
+	t.Cleanup(func() {
+		qualityLookup, installRunner, probeRunner, installClient, lookupSpec = oldLookup, oldRunner, oldProbe, oldClient, oldSpec
+	})
+}
+
+// serveTool replaces the golangci-lint archive with one from a local HTTPS server.
+// It returns the number of downloads and a function that corrupts the archive.
+func serveTool(t *testing.T, status int) (*int, func()) {
+	t.Helper()
+	var buffer bytes.Buffer
+	gz := gzip.NewWriter(&buffer)
+	writer := tar.NewWriter(gz)
+	_ = writer.WriteHeader(&tar.Header{Name: "golangci-lint-x/golangci-lint", Mode: 0o755, Size: 2, Typeflag: tar.TypeReg})
+	_, _ = writer.Write([]byte("#!"))
+	_ = writer.Close()
+	_ = gz.Close()
+	body := buffer.Bytes()
+	sum := sha256.Sum256(body)
+	downloads := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		downloads++
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(server.Close)
+	installClient = server.Client()
+	lookupSpec = func(name string) (provision.Spec, bool) {
+		spec, ok := provision.Lookup(name)
+		if ok && name == "golangci-lint" {
+			spec.Assets = []provision.Asset{{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: server.URL + "/g.tar.gz", SHA256: hex.EncodeToString(sum[:])}}
+		}
+		return spec, ok
+	}
+	return &downloads, func() { body[len(body)-1] ^= 0xff }
 }
 
 func runQualityArgs(dir string, extra ...string) (int, string, string) {
@@ -168,9 +208,10 @@ func TestInstallMissingInstallsOnlyDetectedLanguageToolsAndIsRepeatable(t *testi
 	dir := goProject(t)
 	recorder := &installRecorder{}
 	withMachine(t, lookupOnly("go", "gofmt", "python3"), recorder)
+	downloads, _ := serveTool(t, 200)
 	code, _, errOut := runQualityArgs(dir, "--install-missing")
-	if len(recorder.commands) == 0 || !strings.Contains(strings.Join(recorder.commands, "\n"), "golangci-lint") {
-		t.Fatalf("golangci-lint not installed: code=%d cmds=%v err=%q", code, recorder.commands, errOut)
+	if *downloads != 1 {
+		t.Fatalf("golangci-lint not installed: code=%d downloads=%d err=%q", code, *downloads, errOut)
 	}
 	for _, line := range recorder.commands {
 		for _, other := range []string{"ruff", "pip-audit", "mutmut"} {
@@ -182,24 +223,39 @@ func TestInstallMissingInstallsOnlyDetectedLanguageToolsAndIsRepeatable(t *testi
 	if _, err := os.Stat(filepath.Join(provision.BinDir(dir), "golangci-lint")); err != nil {
 		t.Errorf("tool missing from the Ouro tool directory: %v", err)
 	}
-	before := len(recorder.commands)
 	withMachine(t, lookupOnly("go", "gofmt", "python3", "golangci-lint"), recorder)
+	again, _ := serveTool(t, 200)
 	runQualityArgs(dir, "--install-missing")
-	if len(recorder.commands) != before {
-		t.Errorf("second run installed again: %v", recorder.commands[before:])
+	if *again != 0 {
+		t.Errorf("second run downloaded again: %d", *again)
 	}
 }
 
 func TestInstallMissingFailureStopsBeforeGates(t *testing.T) {
 	dir := goProject(t)
-	withMachine(t, lookupOnly("go", "gofmt"), &installRecorder{failOn: "golangci-lint"})
+	withMachine(t, lookupOnly("go", "gofmt"), &installRecorder{})
+	serveTool(t, 503)
 	code, out, errOut := runQualityArgs(dir, "--install-missing")
-	if code != 1 || !strings.Contains(errOut, "network unreachable") || !strings.Contains(errOut, "No gate ran") || strings.Contains(out, "Quality:") {
+	if code != 1 || !strings.Contains(errOut, "HTTP 503") || !strings.Contains(errOut, "No gate ran") || strings.Contains(out, "Quality:") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
 	entries, _ := os.ReadDir(provision.BinDir(dir))
 	if len(entries) != 0 {
 		t.Errorf("failed install left files: %v", entries)
+	}
+}
+
+func TestInstallMissingRejectsTamperedArchive(t *testing.T) {
+	dir := goProject(t)
+	withMachine(t, lookupOnly("go", "gofmt"), &installRecorder{})
+	_, corrupt := serveTool(t, 200)
+	corrupt()
+	code, out, errOut := runQualityArgs(dir, "--install-missing")
+	if code != 1 || !strings.Contains(errOut, "hash mismatch") || strings.Contains(out, "Quality:") {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(provision.BinDir(dir), "golangci-lint")); err == nil {
+		t.Error("a tampered binary was installed")
 	}
 }
 

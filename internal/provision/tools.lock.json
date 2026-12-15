@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "tools": {
+    "golangci-lint": {
+      "kind": "archive",
+      "repo": "golangci/golangci-lint",
+      "version": "2.16.0",
+      "assets": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz",
+          "sha256": "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-arm64.tar.gz",
+          "sha256": "528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-amd64.tar.gz",
+          "sha256": "7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz",
+          "sha256": "8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf"
+        }
+      ]
+    },
+    "ruff": {
+      "kind": "archive",
+      "repo": "astral-sh/ruff",
+      "version": "0.17.7",
+      "assets": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "1dedddb9cf7cf14b1e15192a5b8fc916a0fcab9517ada3a1a861f9cbcdd3a3cf"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "e89128ab7eee13d3d641b40098146ad7d4171f70bbb11a358838dc019a9dede3"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-x86_64-apple-darwin.tar.gz",
+          "sha256": "bc02f80afc48d0ff3d07c1eab066901f5119283eda815a315ac0c6cfbfb604a3"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-aarch64-apple-darwin.tar.gz",
+          "sha256": "85eeaf4bebec0a151e030f923096612a2a4eb6b55c676a8842f407ad2fac5ccf"
+        }
+      ]
+    },
+    "gremlins": {
+      "kind": "archive",
+      "repo": "go-gremlins/gremlins",
+      "version": "0.9.0",
+      "assets": [
+        {
+          "os": "linux",
+          "arch": "amd64",
+          "url": "https://github.com/go-gremlins/gremlins/releases/download/v0.9.0/gremlins_0.9.0_linux_amd64.tar.gz",
+          "sha256": "c5004325455c346d154167a3b5c0a8f107e5cae417616147f8564d13416f0f88"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "url": "https://github.com/go-gremlins/gremlins/releases/download/v0.9.0/gremlins_0.9.0_linux_arm64.tar.gz",
+          "sha256": "096a0744521d5390f717043c303a240af1cee2f5b46f7d9592f253a51645a750"
+        },
+        {
+          "os": "darwin",
+          "arch": "amd64",
+          "url": "https://github.com/go-gremlins/gremlins/releases/download/v0.9.0/gremlins_0.9.0_darwin_amd64.tar.gz",
+          "sha256": "f15b16dc41c2d60a36131659db3d8611ff40062efe6e055c5c05c830c26832ad"
+        },
+        {
+          "os": "darwin",
+          "arch": "arm64",
+          "url": "https://github.com/go-gremlins/gremlins/releases/download/v0.9.0/gremlins_0.9.0_darwin_arm64.tar.gz",
+          "sha256": "6da4650d5c26b8c44301ec06657cb3841054bff19d916a6e1454a6ea52820a04"
+        }
+      ]
+    },
+    "govulncheck": {
+      "kind": "go",
+      "module": "golang.org/x/vuln",
+      "version": "v1.11.0"
+    },
+    "pip-audit": {
+      "kind": "pip",
+      "package": "pip-audit",
+      "version": "2.10.1"
+    }
+  }
+}

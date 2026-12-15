@@ -110,10 +110,11 @@ message lists each missing tool and names two options:
 Use only one of the two flags. Together they give exit code 2. `--plan` and `--item`
 never install. Exit code 1 means a gate failed. Exit code 2 means a usage error.
 
-Ouro installs a pinned version of `golangci-lint`, `govulncheck`, `gremlins`, `ruff`,
-and `pip-audit` under `.ouro/tools`. It needs `go` or `python3` on `PATH` for this.
-Ouro builds Go tools from source and installs Python tools into a virtual environment.
-It does not install language toolchains, project dependencies, CodeQL, or Sonar.
+Ouro installs pinned versions under `.ouro/tools`. `golangci-lint`, `ruff`, and `gremlins`
+come as release archives. Ouro downloads each archive over HTTPS and checks its SHA-256
+against `internal/provision/tools.lock.json`. A mismatch stops the install and leaves no
+file. `govulncheck` builds from source with `go`, and `pip-audit` installs with `python3`.
+Ouro does not install language toolchains, project dependencies, CodeQL, or Sonar.
 You configure CodeQL and Sonar yourself.
 
 ### Gates by level
@@ -402,3 +403,9 @@ Hosts that do not support that field ignore it. After you edit the file, rebuild
 go test ./...
 go vet ./...
 ```
+
+### Refresh the pinned tools
+
+The maintainer runs `local/update-dependencies.sh` to read the latest releases and rewrite
+`tools.lock.json`. The script needs `curl` and `jq`. It writes the file only when it finds
+every hash. Review the diff and commit the lock file.
