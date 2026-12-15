@@ -35,20 +35,22 @@ type missingTool struct {
 	Gates []string
 }
 
-// useManagedTools puts the Ouro-owned tool directory first on PATH so planning
-// and gates find tools that --install-missing installed earlier.
+// useManagedTools adds the Ouro bin directories to the end of PATH. A tool on the
+// caller PATH wins. Planning and gates then find tools that --install-missing
+// installed earlier, in ~/.ouro/bin or in the project .ouro/bin.
 func useManagedTools(root string) {
-	dir := provision.BinDir(root)
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		return
-	}
 	current := os.Getenv("PATH")
+	present := map[string]bool{}
 	for _, entry := range filepath.SplitList(current) {
-		if entry == dir {
-			return
-		}
+		present[entry] = true
 	}
-	_ = os.Setenv("PATH", dir+string(os.PathListSeparator)+current)
+	for _, dir := range provision.SearchDirs(root) {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() || present[dir] {
+			continue
+		}
+		current += string(os.PathListSeparator) + dir
+	}
+	_ = os.Setenv("PATH", current)
 }
 
 func missingTools(plan qualityplan.Plan) []missingTool {
@@ -92,7 +94,7 @@ func planForMissing(root string, cfg config.Config, stage string, items []string
 	return plan, err
 }
 
-func reportMissing(errOut io.Writer, missing []missingTool, installing bool) {
+func reportMissing(root string, errOut io.Writer, missing []missingTool, installing bool) {
 	names := make([]string, 0, len(missing))
 	for _, tool := range missing {
 		names = append(names, fmt.Sprintf("%s (%s)", tool.Name, strings.Join(tool.Gates, ", ")))
@@ -100,7 +102,7 @@ func reportMissing(errOut io.Writer, missing []missingTool, installing bool) {
 	_, _ = fmt.Fprintf(errOut, "ouro quality: missing tools: %s\n", strings.Join(names, "; "))
 	for _, tool := range missing {
 		if _, ok := lookupSpec(tool.Name); ok && !installing {
-			_, _ = fmt.Fprintf(errOut, "  %s: --install-missing installs it under .ouro/tools\n", tool.Name)
+			_, _ = fmt.Fprintf(errOut, "  %s: --install-missing installs it into %s\n", tool.Name, provision.BinDir(provision.InstallDir(root, "")))
 		} else {
 			_, _ = fmt.Fprintf(errOut, "  %s: %s\n", tool.Name, provision.Guidance(tool.Name))
 		}
@@ -120,7 +122,7 @@ func resolveMissing(root string, cfg config.Config, stage string, items []string
 		return -1
 	}
 	if !install {
-		reportMissing(errOut, missing, false)
+		reportMissing(root, errOut, missing, false)
 		return exitMissingTools
 	}
 	specs := make([]provision.Spec, 0, len(missing))
@@ -146,7 +148,7 @@ func resolveMissing(root string, cfg config.Config, stage string, items []string
 		return 1
 	}
 	if remaining := missingTools(plan); len(remaining) > 0 {
-		reportMissing(errOut, remaining, true)
+		reportMissing(root, errOut, remaining, true)
 		return exitMissingTools
 	}
 	return -1

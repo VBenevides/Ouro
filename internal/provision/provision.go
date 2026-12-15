@@ -159,11 +159,58 @@ func Lookup(tool string) (Spec, bool) {
 	return spec, ok
 }
 
-// ToolsDir is the Ouro-owned tool directory for a project.
-func ToolsDir(root string) string { return filepath.Join(root, ".ouro", "tools") }
+// HomeDir is the shared Ouro directory. OURO_HOME overrides ~/.ouro.
+func HomeDir() string {
+	if value := os.Getenv("OURO_HOME"); value != "" {
+		return value
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".ouro")
+}
 
-// BinDir holds the installed executables. Ouro puts it on PATH for gates.
-func BinDir(root string) string { return filepath.Join(ToolsDir(root), "bin") }
+// ProjectDir is the project-local fallback directory.
+func ProjectDir(root string) string { return filepath.Join(root, ".ouro") }
+
+// BinDir holds the installed executables under an Ouro directory.
+func BinDir(base string) string { return filepath.Join(base, "bin") }
+
+// SearchDirs lists the Ouro bin directories in lookup order: home, then project.
+func SearchDirs(root string) []string {
+	dirs := []string{}
+	if home := HomeDir(); home != "" {
+		dirs = append(dirs, BinDir(home))
+	}
+	return append(dirs, BinDir(ProjectDir(root)))
+}
+
+// writable reports whether Ouro can create and remove files under base/bin.
+func writable(base string) bool {
+	if base == "" || os.MkdirAll(BinDir(base), 0o755) != nil {
+		return false
+	}
+	probe, err := os.CreateTemp(BinDir(base), ".write-test-")
+	if err != nil {
+		return false
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	return os.Remove(name) == nil
+}
+
+// InstallDir picks where to install: the shared home directory when Ouro can
+// write there, otherwise the project directory.
+func InstallDir(root, home string) string {
+	if home == "" {
+		home = HomeDir()
+	}
+	if writable(home) {
+		return home
+	}
+	return ProjectDir(root)
+}
 
 // Guidance tells the user how to install a tool that Ouro does not install.
 func Guidance(tool string) string {
@@ -182,7 +229,8 @@ func Guidance(tool string) string {
 
 // Installer installs tools with a runner so tests can replace the network.
 type Installer struct {
-	Root     string
+	Root     string // project root; its .ouro directory is the fallback
+	Home     string // shared Ouro directory; empty uses HomeDir
 	Runner   process.Runner
 	Lookup   func(string) (string, error)
 	Progress io.Writer
@@ -204,6 +252,9 @@ func (i Installer) Install(ctx context.Context, specs []Spec) error {
 	return nil
 }
 
+// Dir is the directory this installer writes to.
+func (i Installer) Dir() string { return InstallDir(i.Root, i.Home) }
+
 func (i Installer) runner() process.Runner {
 	if i.Runner != nil {
 		return i.Runner
@@ -223,19 +274,20 @@ func (i Installer) installOne(ctx context.Context, spec Spec) error {
 			return fmt.Errorf("%s is required to install it; %s", spec.Requires, Guidance(spec.Requires))
 		}
 	}
-	if err := os.MkdirAll(BinDir(i.Root), 0o755); err != nil {
+	base := i.Dir()
+	if err := os.MkdirAll(BinDir(base), 0o755); err != nil {
 		return err
 	}
 	if i.Progress != nil {
-		_, _ = fmt.Fprintf(i.Progress, "Installing %s %s into %s\n", spec.Tool, spec.Version, ToolsDir(i.Root))
+		_, _ = fmt.Fprintf(i.Progress, "Installing %s %s into %s\n", spec.Tool, spec.Version, BinDir(base))
 	}
 	switch spec.Kind {
 	case Archive:
-		return i.installArchive(ctx, spec)
+		return i.installArchive(ctx, spec, base)
 	case GoInstall:
-		return i.installGo(ctx, spec)
+		return i.installGo(ctx, spec, base)
 	case PipVenv:
-		return i.installPip(ctx, spec)
+		return i.installPip(ctx, spec, base)
 	}
 	return fmt.Errorf("unknown install kind %q", spec.Kind)
 }
@@ -251,7 +303,7 @@ func (i Installer) platform() (string, string) {
 	return osName, arch
 }
 
-func (i Installer) installArchive(ctx context.Context, spec Spec) error {
+func (i Installer) installArchive(ctx context.Context, spec Spec, base string) error {
 	osName, arch := i.platform()
 	var asset *Asset
 	for index := range spec.Assets {
@@ -262,10 +314,7 @@ func (i Installer) installArchive(ctx context.Context, spec Spec) error {
 	if asset == nil {
 		return fmt.Errorf("no %s archive for %s/%s; %s", spec.Tool, osName, arch, Guidance(spec.Tool))
 	}
-	if err := os.MkdirAll(ToolsDir(i.Root), 0o755); err != nil {
-		return err
-	}
-	stage, err := os.MkdirTemp(ToolsDir(i.Root), ".staging-")
+	stage, err := os.MkdirTemp(base, ".staging-")
 	if err != nil {
 		return err
 	}
@@ -284,7 +333,7 @@ func (i Installer) installArchive(ctx context.Context, spec Spec) error {
 	if err := i.probe(ctx, built, spec); err != nil {
 		return err
 	}
-	return os.Rename(built, filepath.Join(BinDir(i.Root), spec.Binary))
+	return os.Rename(built, filepath.Join(BinDir(base), spec.Binary))
 }
 
 func (i Installer) download(ctx context.Context, address, destination string) error {
@@ -374,8 +423,8 @@ func extractBinary(archive, binary, destination string) error {
 	}
 }
 
-func (i Installer) installGo(ctx context.Context, spec Spec) error {
-	stage, err := os.MkdirTemp(ToolsDir(i.Root), ".staging-")
+func (i Installer) installGo(ctx context.Context, spec Spec, base string) error {
+	stage, err := os.MkdirTemp(base, ".staging-")
 	if err != nil {
 		return err
 	}
@@ -396,15 +445,15 @@ func (i Installer) installGo(ctx context.Context, spec Spec) error {
 	if err := i.probe(ctx, built, spec); err != nil {
 		return err
 	}
-	return os.Rename(built, filepath.Join(BinDir(i.Root), spec.Binary))
+	return os.Rename(built, filepath.Join(BinDir(base), spec.Binary))
 }
 
-func (i Installer) installPip(ctx context.Context, spec Spec) (err error) {
-	venv := filepath.Join(ToolsDir(i.Root), "venvs", spec.Tool)
+func (i Installer) installPip(ctx context.Context, spec Spec, base string) (err error) {
+	venv := filepath.Join(base, "venvs", spec.Tool)
 	if err := os.RemoveAll(venv); err != nil {
 		return err
 	}
-	link := filepath.Join(BinDir(i.Root), spec.Binary)
+	link := filepath.Join(BinDir(base), spec.Binary)
 	defer func() {
 		if err != nil {
 			_ = os.RemoveAll(venv)
@@ -417,7 +466,7 @@ func (i Installer) installPip(ctx context.Context, spec Spec) (err error) {
 		if index == 1 {
 			executable = filepath.Join(venv, "bin", "python")
 		}
-		result := i.runner().Run(ctx, process.Command{Executable: executable, Args: args, Label: "install " + spec.Tool, Dir: ToolsDir(i.Root), Timeout: installTimeout, Progress: i.Progress})
+		result := i.runner().Run(ctx, process.Command{Executable: executable, Args: args, Label: "install " + spec.Tool, Dir: base, Timeout: installTimeout, Progress: i.Progress})
 		if failure := installFailure(ctx, result); failure != nil {
 			return failure
 		}

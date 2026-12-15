@@ -36,7 +36,8 @@ runs the deterministic quality gate and returns evidence.
   2. Ask the user which option to use. Do not pick one without approval.
   3. `--install-missing` installs only tools that Ouro can install, then runs. Ouro
      installs `golangci-lint`, `ruff`, `gremlins`, `govulncheck`, and `pip-audit`
-     under `.ouro/tools`. It checks the SHA-256 of each downloaded archive against
+     into `~/.ouro/bin`, which all projects share. It uses `<project>/.ouro/bin`
+     when `~/.ouro/bin` is not writable. A tool on `PATH` always wins. It checks the SHA-256 of each downloaded archive against
      `internal/provision/tools.lock.json`. A failed install exits with code 1 and
      runs no gate. Report the failure. Do not install the tool by another route.
   4. `--skip-missing` runs the gates that can run. A skipped required gate gives

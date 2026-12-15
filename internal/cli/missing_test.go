@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -73,13 +74,26 @@ func lookupOnly(found ...string) func(string) (string, error) {
 				return "/usr/bin/" + name, nil
 			}
 		}
+		// Like exec.LookPath, find tools that Ouro installed on the managed PATH.
+		for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
+				return filepath.Join(dir, name), nil
+			}
+		}
 		return "", errors.New("not found")
 	}
 }
 
+// withMachine isolates PATH so the developer's own tools never count as installed.
+// The test PATH holds only a symlink to `true`, which some tests run as a gate.
 func withMachine(t *testing.T, lookup func(string) (string, error), runner process.Runner) {
 	t.Helper()
-	t.Setenv("PATH", os.Getenv("PATH"))
+	isolated := t.TempDir()
+	if truePath, err := exec.LookPath("true"); err == nil {
+		_ = os.Symlink(truePath, filepath.Join(isolated, "true"))
+	}
+	t.Setenv("PATH", isolated)
+	t.Setenv("OURO_HOME", t.TempDir())
 	oldLookup, oldRunner, oldProbe, oldClient, oldSpec := qualityLookup, installRunner, probeRunner, installClient, lookupSpec
 	qualityLookup, installRunner, probeRunner = lookup, runner, versionProbe{}
 	t.Cleanup(func() {
@@ -220,7 +234,7 @@ func TestInstallMissingInstallsOnlyDetectedLanguageToolsAndIsRepeatable(t *testi
 			}
 		}
 	}
-	if _, err := os.Stat(filepath.Join(provision.BinDir(dir), "golangci-lint")); err != nil {
+	if _, err := os.Stat(filepath.Join(provision.BinDir(provision.HomeDir()), "golangci-lint")); err != nil {
 		t.Errorf("tool missing from the Ouro tool directory: %v", err)
 	}
 	withMachine(t, lookupOnly("go", "gofmt", "python3", "golangci-lint"), recorder)
@@ -239,7 +253,7 @@ func TestInstallMissingFailureStopsBeforeGates(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "HTTP 503") || !strings.Contains(errOut, "No gate ran") || strings.Contains(out, "Quality:") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
-	entries, _ := os.ReadDir(provision.BinDir(dir))
+	entries, _ := os.ReadDir(provision.BinDir(provision.HomeDir()))
 	if len(entries) != 0 {
 		t.Errorf("failed install left files: %v", entries)
 	}
@@ -254,8 +268,44 @@ func TestInstallMissingRejectsTamperedArchive(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "hash mismatch") || strings.Contains(out, "Quality:") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
-	if _, err := os.Stat(filepath.Join(provision.BinDir(dir), "golangci-lint")); err == nil {
+	if _, err := os.Stat(filepath.Join(provision.BinDir(provision.HomeDir()), "golangci-lint")); err == nil {
 		t.Error("a tampered binary was installed")
+	}
+}
+
+func TestToolsInstalledInHomeAreFoundByLaterRunsWithoutInstalling(t *testing.T) {
+	dir := goProject(t)
+	withMachine(t, lookupOnly("go", "gofmt"), &installRecorder{})
+	downloads, _ := serveTool(t, 200)
+	if code, _, errOut := runQualityArgs(dir, "--install-missing"); *downloads != 1 {
+		t.Fatalf("first install: code=%d downloads=%d err=%q", code, *downloads, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".ouro", "bin")); err == nil {
+		t.Error("tool went into the project although home was writable")
+	}
+	other := goProject(t)
+	again, _ := serveTool(t, 200)
+	code, _, errOut := runQualityArgs(other, "--install-missing")
+	if *again != 0 {
+		t.Errorf("second project downloaded again: code=%d err=%q", code, errOut)
+	}
+}
+
+func TestUseManagedToolsKeepsCallerPathFirst(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("OURO_HOME", home)
+	bin := provision.BinDir(home)
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", "/first:/second")
+	useManagedTools(t.TempDir())
+	if got := os.Getenv("PATH"); got != "/first:/second"+string(os.PathListSeparator)+bin {
+		t.Errorf("PATH = %q", got)
+	}
+	useManagedTools(t.TempDir())
+	if strings.Count(os.Getenv("PATH"), bin) != 1 {
+		t.Errorf("directory added twice: %q", os.Getenv("PATH"))
 	}
 }
 

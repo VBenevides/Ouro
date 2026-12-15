@@ -110,7 +110,18 @@ message lists each missing tool and names two options:
 Use only one of the two flags. Together they give exit code 2. `--plan` and `--item`
 never install. Exit code 1 means a gate failed. Exit code 2 means a usage error.
 
-Ouro installs pinned versions under `.ouro/tools`. `golangci-lint`, `ruff`, and `gremlins`
+Ouro looks for a tool in this order:
+
+1. The explicit path in the gate command or its override.
+2. `PATH`.
+3. `~/.ouro/bin`, then `<project>/.ouro/bin`.
+
+`--install-missing` installs into `~/.ouro/bin`, so every project shares one copy.
+If Ouro cannot write there, for example in a sandbox, it installs into
+`<project>/.ouro/bin`. Set `OURO_HOME` to use another shared directory. A tool on
+`PATH` always wins over an installed copy.
+
+Ouro installs pinned versions. `golangci-lint`, `ruff`, and `gremlins`
 come as release archives. Ouro downloads each archive over HTTPS and checks its SHA-256
 against `internal/provision/tools.lock.json`. A mismatch stops the install and leaves no
 file. `govulncheck` builds from source with `go`, and `pip-audit` installs with `python3`.
