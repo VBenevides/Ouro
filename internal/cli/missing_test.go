@@ -234,7 +234,7 @@ func TestInstallMissingInstallsOnlyDetectedLanguageToolsAndIsRepeatable(t *testi
 			}
 		}
 	}
-	if _, err := os.Stat(filepath.Join(provision.BinDir(provision.HomeDir()), "golangci-lint")); err != nil {
+	if _, err := os.Stat(filepath.Join(provision.ToolsDir(provision.HomeDir()), "golangci-lint")); err != nil {
 		t.Errorf("tool missing from the Ouro tool directory: %v", err)
 	}
 	withMachine(t, lookupOnly("go", "gofmt", "python3", "golangci-lint"), recorder)
@@ -253,7 +253,7 @@ func TestInstallMissingFailureStopsBeforeGates(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "HTTP 503") || !strings.Contains(errOut, "No gate ran") || strings.Contains(out, "Quality:") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
-	entries, _ := os.ReadDir(provision.BinDir(provision.HomeDir()))
+	entries, _ := os.ReadDir(provision.ToolsDir(provision.HomeDir()))
 	if len(entries) != 0 {
 		t.Errorf("failed install left files: %v", entries)
 	}
@@ -268,7 +268,7 @@ func TestInstallMissingRejectsTamperedArchive(t *testing.T) {
 	if code != 1 || !strings.Contains(errOut, "hash mismatch") || strings.Contains(out, "Quality:") {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
 	}
-	if _, err := os.Stat(filepath.Join(provision.BinDir(provision.HomeDir()), "golangci-lint")); err == nil {
+	if _, err := os.Stat(filepath.Join(provision.ToolsDir(provision.HomeDir()), "golangci-lint")); err == nil {
 		t.Error("a tampered binary was installed")
 	}
 }
@@ -280,7 +280,7 @@ func TestToolsInstalledInHomeAreFoundByLaterRunsWithoutInstalling(t *testing.T) 
 	if code, _, errOut := runQualityArgs(dir, "--install-missing"); *downloads != 1 {
 		t.Fatalf("first install: code=%d downloads=%d err=%q", code, *downloads, errOut)
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".ouro", "bin")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, ".ouro", "tools")); err == nil {
 		t.Error("tool went into the project although home was writable")
 	}
 	other := goProject(t)
@@ -294,7 +294,7 @@ func TestToolsInstalledInHomeAreFoundByLaterRunsWithoutInstalling(t *testing.T) 
 func TestUseManagedToolsKeepsCallerPathFirst(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("OURO_HOME", home)
-	bin := provision.BinDir(home)
+	bin := provision.ToolsDir(home)
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}

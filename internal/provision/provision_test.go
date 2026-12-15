@@ -124,7 +124,7 @@ func TestArchiveInstallVerifiesHashAndPlacesBinary(t *testing.T) {
 	if err := installer(root, server, runner).Install(context.Background(), []Spec{archiveSpec(server, body)}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(BinDir(filepath.Join(root, "home")), "ruff"))
+	data, err := os.ReadFile(filepath.Join(ToolsDir(filepath.Join(root, "home")), "ruff"))
 	if err != nil || string(data) != "#!/bin/sh\n" {
 		t.Fatalf("binary = %q, %v", data, err)
 	}
@@ -217,7 +217,7 @@ func TestEntryPathCannotEscapeStagingDirectory(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(filepath.Dir(root), "escape")); err == nil {
 		t.Error("archive entry escaped the staging directory")
 	}
-	if _, err := os.Stat(filepath.Join(BinDir(filepath.Join(root, "home")), "ruff")); err != nil {
+	if _, err := os.Stat(filepath.Join(ToolsDir(filepath.Join(root, "home")), "ruff")); err != nil {
 		t.Error(err)
 	}
 }
@@ -232,7 +232,7 @@ func TestGoInstallPinsVersionAndPlacesBinary(t *testing.T) {
 	if !strings.Contains(runner.commands[0], "/cmd/govulncheck@"+spec.Version) {
 		t.Errorf("version not pinned: %v", runner.commands)
 	}
-	if _, err := os.Stat(filepath.Join(BinDir(filepath.Join(root, "home")), "govulncheck")); err != nil {
+	if _, err := os.Stat(filepath.Join(ToolsDir(filepath.Join(root, "home")), "govulncheck")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -304,7 +304,7 @@ func TestHomeDirHonorsOuroHomeAndDefaultsToUserHome(t *testing.T) {
 func TestSearchDirsListsHomeBeforeProject(t *testing.T) {
 	t.Setenv("OURO_HOME", "/h")
 	dirs := SearchDirs("/p")
-	if len(dirs) != 2 || dirs[0] != "/h/bin" || dirs[1] != "/p/.ouro/bin" {
+	if len(dirs) != 2 || dirs[0] != "/h/tools" || dirs[1] != "/p/.ouro/tools" {
 		t.Errorf("SearchDirs = %v", dirs)
 	}
 }
@@ -343,7 +343,7 @@ func TestInstallFallsBackToProjectWhenHomeIsNotWritable(t *testing.T) {
 	if err := in.Install(context.Background(), []Spec{archiveSpec(server, body)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(BinDir(ProjectDir(root)), "ruff")); err != nil {
+	if _, err := os.Stat(filepath.Join(ToolsDir(ProjectDir(root)), "ruff")); err != nil {
 		t.Errorf("tool not in the project fallback: %v", err)
 	}
 }
@@ -359,7 +359,7 @@ func TestInstallIntoHomeIsSharedAcrossProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := t.TempDir()
-	if _, err := os.Stat(filepath.Join(BinDir(home), "ruff")); err != nil {
+	if _, err := os.Stat(filepath.Join(ToolsDir(home), "ruff")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(ProjectDir(other)); err == nil {

@@ -114,11 +114,11 @@ Ouro looks for a tool in this order:
 
 1. The explicit path in the gate command or its override.
 2. `PATH`.
-3. `~/.ouro/bin`, then `<project>/.ouro/bin`.
+3. `~/.ouro/tools`, then `<project>/.ouro/tools`.
 
-`--install-missing` installs into `~/.ouro/bin`, so every project shares one copy.
+`--install-missing` installs into `~/.ouro/tools`, so every project shares one copy.
 If Ouro cannot write there, for example in a sandbox, it installs into
-`<project>/.ouro/bin`. Set `OURO_HOME` to use another shared directory. A tool on
+`<project>/.ouro/tools`. Set `OURO_HOME` to use another shared directory. A tool on
 `PATH` always wins over an installed copy.
 
 Ouro installs pinned versions. `golangci-lint`, `ruff`, and `gremlins`

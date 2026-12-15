@@ -174,24 +174,24 @@ func HomeDir() string {
 // ProjectDir is the project-local fallback directory.
 func ProjectDir(root string) string { return filepath.Join(root, ".ouro") }
 
-// BinDir holds the installed executables under an Ouro directory.
-func BinDir(base string) string { return filepath.Join(base, "bin") }
+// ToolsDir holds the installed executables under an Ouro directory.
+func ToolsDir(base string) string { return filepath.Join(base, "tools") }
 
-// SearchDirs lists the Ouro bin directories in lookup order: home, then project.
+// SearchDirs lists the Ouro tools directories in lookup order: home, then project.
 func SearchDirs(root string) []string {
 	dirs := []string{}
 	if home := HomeDir(); home != "" {
-		dirs = append(dirs, BinDir(home))
+		dirs = append(dirs, ToolsDir(home))
 	}
-	return append(dirs, BinDir(ProjectDir(root)))
+	return append(dirs, ToolsDir(ProjectDir(root)))
 }
 
-// writable reports whether Ouro can create and remove files under base/bin.
+// writable reports whether Ouro can create and remove files under base/tools.
 func writable(base string) bool {
-	if base == "" || os.MkdirAll(BinDir(base), 0o755) != nil {
+	if base == "" || os.MkdirAll(ToolsDir(base), 0o755) != nil {
 		return false
 	}
-	probe, err := os.CreateTemp(BinDir(base), ".write-test-")
+	probe, err := os.CreateTemp(ToolsDir(base), ".write-test-")
 	if err != nil {
 		return false
 	}
@@ -275,11 +275,11 @@ func (i Installer) installOne(ctx context.Context, spec Spec) error {
 		}
 	}
 	base := i.Dir()
-	if err := os.MkdirAll(BinDir(base), 0o755); err != nil {
+	if err := os.MkdirAll(ToolsDir(base), 0o755); err != nil {
 		return err
 	}
 	if i.Progress != nil {
-		_, _ = fmt.Fprintf(i.Progress, "Installing %s %s into %s\n", spec.Tool, spec.Version, BinDir(base))
+		_, _ = fmt.Fprintf(i.Progress, "Installing %s %s into %s\n", spec.Tool, spec.Version, ToolsDir(base))
 	}
 	switch spec.Kind {
 	case Archive:
@@ -333,7 +333,7 @@ func (i Installer) installArchive(ctx context.Context, spec Spec, base string) e
 	if err := i.probe(ctx, built, spec); err != nil {
 		return err
 	}
-	return os.Rename(built, filepath.Join(BinDir(base), spec.Binary))
+	return os.Rename(built, filepath.Join(ToolsDir(base), spec.Binary))
 }
 
 func (i Installer) download(ctx context.Context, address, destination string) error {
@@ -445,7 +445,7 @@ func (i Installer) installGo(ctx context.Context, spec Spec, base string) error 
 	if err := i.probe(ctx, built, spec); err != nil {
 		return err
 	}
-	return os.Rename(built, filepath.Join(BinDir(base), spec.Binary))
+	return os.Rename(built, filepath.Join(ToolsDir(base), spec.Binary))
 }
 
 func (i Installer) installPip(ctx context.Context, spec Spec, base string) (err error) {
@@ -453,7 +453,7 @@ func (i Installer) installPip(ctx context.Context, spec Spec, base string) (err 
 	if err := os.RemoveAll(venv); err != nil {
 		return err
 	}
-	link := filepath.Join(BinDir(base), spec.Binary)
+	link := filepath.Join(ToolsDir(base), spec.Binary)
 	defer func() {
 		if err != nil {
 			_ = os.RemoveAll(venv)

@@ -35,9 +35,9 @@ type missingTool struct {
 	Gates []string
 }
 
-// useManagedTools adds the Ouro bin directories to the end of PATH. A tool on the
+// useManagedTools adds the Ouro tools directories to the end of PATH. A tool on the
 // caller PATH wins. Planning and gates then find tools that --install-missing
-// installed earlier, in ~/.ouro/bin or in the project .ouro/bin.
+// installed earlier, in ~/.ouro/tools or in the project .ouro/tools.
 func useManagedTools(root string) {
 	current := os.Getenv("PATH")
 	present := map[string]bool{}
@@ -102,7 +102,7 @@ func reportMissing(root string, errOut io.Writer, missing []missingTool, install
 	_, _ = fmt.Fprintf(errOut, "ouro quality: missing tools: %s\n", strings.Join(names, "; "))
 	for _, tool := range missing {
 		if _, ok := lookupSpec(tool.Name); ok && !installing {
-			_, _ = fmt.Fprintf(errOut, "  %s: --install-missing installs it into %s\n", tool.Name, provision.BinDir(provision.InstallDir(root, "")))
+			_, _ = fmt.Fprintf(errOut, "  %s: --install-missing installs it into %s\n", tool.Name, provision.ToolsDir(provision.InstallDir(root, "")))
 		} else {
 			_, _ = fmt.Fprintf(errOut, "  %s: %s\n", tool.Name, provision.Guidance(tool.Name))
 		}
