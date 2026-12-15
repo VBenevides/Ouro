@@ -98,6 +98,24 @@ gate when the project does not configure the tool that the gate needs.
 | C# | `.cs`, `.csproj`, `.sln` | Ouro targets the single solution or project in the folder. Two solutions in one folder skip the gates. |
 | Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
 
+### Gates by level
+
+`complete` runs every `fast` gate and then the gates below. Each gate belongs to one level.
+A full mutation run happens only in `complete`. Mutation gates are advisory.
+A language with no standard race tool has no race gate.
+
+| Language | `fast` | `complete` only |
+| --- | --- | --- |
+| Go | `go-format`, `go-vet`, `go-lint`, `go-test`, `go-race` | `go-vulncheck`, `go-mutation` (Gremlins, needs `.gremlins.yaml`) |
+| Rust | `rust-format`, `rust-check`, `rust-clippy`, `rust-test` | `rust-dependency-audit`, `rust-mutation` |
+| Python | `python-format`, `python-ruff`, `python-typecheck`, `python-test` | `python-dependency-audit`, `python-mutation` |
+| JavaScript, TypeScript | `-format`, `-lint`, `-test`, `typescript-typecheck` | `-dependency-audit`, `-mutation` |
+| C, C++ | `-format`, `-lint`, `-tidy`, `-test` | None |
+| C# | `csharp-format`, `csharp-build`, `csharp-test` | `csharp-dependency-audit`, `csharp-mutation` |
+| Java | `java-format`, `java-build`, `java-checkstyle`, `java-pmd`, `java-spotbugs`, `java-test` | `java-dependency-audit`, `java-mutation` |
+
+CodeQL and Sonar run in `complete`. You configure both yourself. Ouro never installs them.
+
 `ouro quality --plan` reports discovered components, selected checks,
 requirements, executable readiness, omissions, and unsupported languages. It
 does not run project gates or contact external services. A zero exit means local

@@ -229,6 +229,7 @@ func collectEvidence(files []fileRecord, roots map[string][]string) map[string]m
 		addPythonToolEvidence(file, roots, sets)
 		addWebToolEvidence(file, roots, sets)
 		addRustToolEvidence(file, roots, sets)
+		addGoToolEvidence(file, roots, sets)
 		addTestEvidence(file, roots, sets)
 	}
 	addBuildToolEvidence(files, roots, sets)
@@ -344,6 +345,16 @@ func addWebToolEvidence(file fileRecord, roots map[string][]string, sets map[str
 			set.tools = append(set.tools, tool)
 		}
 	}
+}
+
+func addGoToolEvidence(file fileRecord, roots map[string][]string, sets map[string]map[string]*evidenceSet) {
+	name := strings.ToLower(file.Name)
+	if name != ".gremlins.yaml" && name != ".gremlins.yml" {
+		return
+	}
+	component := componentFor(file.Root, "go", roots)
+	set := addEvidence(sets, "go", component, toolConfigKind, file.Path, "Gremlins mutation-testing configuration")
+	set.tools = append(set.tools, "gremlins")
 }
 
 func addRustToolEvidence(file fileRecord, roots map[string][]string, sets map[string]map[string]*evidenceSet) {
@@ -524,7 +535,7 @@ func resolveGateCandidate(root string, cfg config.Config, detection Detection, p
 	case !profileIncludes(level, gate.Level):
 		candidate.Applicable = false
 		candidate.Reason = fmt.Sprintf("Excluded by languages.%s.level=%s; gate is outside the configured profile cap.", detection.Language, level)
-	case gate.Category == "testing" && !hasTestEvidence(detection):
+	case needsTestEvidence(detection, gate) && !hasTestEvidence(detection):
 		candidate.Applicable = false
 		candidate.Reason = "No test suite source or test-runner configuration was detected."
 	}
@@ -574,6 +585,13 @@ func hasConfigFile(detection Detection, name string) bool {
 		}
 	}
 	return false
+}
+
+// needsTestEvidence reports whether a gate cannot run without a detected test
+// suite. Mutation gates stay applicable: an advisory mutation run with no tests
+// fails and reports a warning instead of a clean pass.
+func needsTestEvidence(_ Detection, gate gates.Gate) bool {
+	return gate.Category == "testing" || gate.Category == "race"
 }
 
 func hasTestEvidence(detection Detection) bool {
@@ -667,10 +685,13 @@ func goProfile(d Detection, level string) []gates.Gate {
 	if profileIncludes(level, "fast") {
 		format := profileGate(d, "go-format", "formatting", []string{"gofmt", "-l", "."}, "fast")
 		format.Mode = "no-output"
-		result = append(result, format, profileGate(d, "go-vet", "static", []string{"go", "vet", "./..."}, "fast"), profileGate(d, "go-test", "testing", []string{"go", "test", "./..."}, "fast"), profileGate(d, "go-lint", "linting", []string{"golangci-lint", "run"}, "fast"))
+		result = append(result, format, profileGate(d, "go-vet", "static", []string{"go", "vet", "./..."}, "fast"), profileGate(d, "go-test", "testing", []string{"go", "test", "./..."}, "fast"), profileGate(d, "go-lint", "linting", []string{"golangci-lint", "run"}, "fast"), profileGate(d, "go-race", "race", []string{"go", "test", "-race", "./..."}, "fast"))
 	}
 	if profileIncludes(level, "complete") {
-		result = append(result, profileGate(d, "go-race", "race", []string{"go", "test", "-race", "./..."}, "complete"), profileGate(d, "go-vulncheck", "dependency", []string{"govulncheck", "./..."}, "complete"))
+		result = append(result, profileGate(d, "go-vulncheck", "dependency", []string{"govulncheck", "./..."}, "complete"))
+	}
+	if level == "complete" {
+		result = append(result, profileGate(d, "go-mutation", "mutation", []string{"gremlins", "unleash"}, "complete"))
 	}
 	return result
 }

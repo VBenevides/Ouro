@@ -6,6 +6,7 @@ All notable changes to Ouro are documented here.
 
 ### Features
 
+- Move `go-race` to the `fast` level. Add the advisory `go-mutation` gate (Gremlins) to `complete`.
 - Add quality profiles for C, C++, C#, and Java. Ouro skips a gate when the project does not configure its tool, for example `clang-tidy` without `compile_commands.json` or Checkstyle without a build file entry.
 - Rename the `deep` quality level to `complete` and remove the `strict` level. Use `--stage complete`, `--level complete`, `quality.profile: complete`, `quality.complete`, and `quality.timeouts.complete`. Mutation gates now run in `complete`.
 - Add `quality.max_parallel_gates` to limit concurrent gates. Stages with Rust gates default to one active gate.

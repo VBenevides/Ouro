@@ -26,6 +26,7 @@ const (
 // the catalog but is not applicable until the project configures the tool.
 var toolMarkers = map[string]struct{ tool, reason string }{
 	"python-mutation":         {"mutmut", "Optional mutation tool is not configured for this component."},
+	"go-mutation":             {"gremlins", "Optional mutation tool is not configured for this component. Add .gremlins.yaml."},
 	"rust-mutation":           {"cargo-mutants", "Optional mutation tool is not configured for this component."},
 	"javascript-mutation":     {"stryker", "Optional mutation tool is not configured for this component."},
 	"typescript-mutation":     {"stryker", "Optional mutation tool is not configured for this component."},
