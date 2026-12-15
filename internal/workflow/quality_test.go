@@ -97,19 +97,17 @@ func TestRunQualityIncludesEarlierStages(t *testing.T) {
 		want  []string
 	}{
 		{stage: "fast", want: []string{"fast"}},
-		{stage: "deep", want: []string{"fast", "deep"}},
-		{stage: "strict", want: []string{"fast", "deep", "strict"}},
+		{stage: "complete", want: []string{"fast", "complete"}},
 	} {
 		t.Run(test.stage, func(t *testing.T) { assertQualityStages(t, test.stage, test.want) })
 	}
 
 	root := t.TempDir()
 	result, err := RunQuality(context.Background(), QualityOptions{
-		Root: root, RunID: "quality", Stage: "strict", ExactStage: true, Config: config.Config{
+		Root: root, RunID: "quality", Stage: "complete", ExactStage: true, Config: config.Config{
 			Quality: config.QualityConfig{
-				Fast:   config.GateList{Commands: []config.GateConfig{{Name: "fast", Command: []string{"fast"}}}},
-				Deep:   config.GateList{Commands: []config.GateConfig{{Name: "deep", Command: []string{"deep"}}}},
-				Strict: config.GateList{Commands: []config.GateConfig{{Name: "strict", Command: []string{"strict"}}}},
+				Fast:     config.GateList{Commands: []config.GateConfig{{Name: "fast", Command: []string{"fast"}}}},
+				Complete: config.GateList{Commands: []config.GateConfig{{Name: "complete", Command: []string{"complete"}}}},
 			},
 		},
 		Runner: qualityPassRunner{}, Ephemeral: true,
@@ -117,7 +115,7 @@ func TestRunQualityIncludesEarlierStages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Results) != 1 || result.Results[0].Level != "strict" {
+	if len(result.Results) != 1 || result.Results[0].Level != "complete" {
 		t.Fatalf("exact stage reran earlier levels: %+v", result.Results)
 	}
 }
@@ -127,9 +125,8 @@ func assertQualityStages(t *testing.T, stage string, want []string) {
 	root := t.TempDir()
 	required := false
 	result, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "quality", Stage: stage, Config: config.Config{Quality: config.QualityConfig{
-		Fast:   config.GateList{Commands: []config.GateConfig{{Name: "fast", Command: []string{"fast"}, Required: &required}}},
-		Deep:   config.GateList{Commands: []config.GateConfig{{Name: "deep", Command: []string{"deep"}, Required: &required}}},
-		Strict: config.GateList{Commands: []config.GateConfig{{Name: "strict", Command: []string{"strict"}, Required: &required}}},
+		Fast:     config.GateList{Commands: []config.GateConfig{{Name: "fast", Command: []string{"fast"}, Required: &required}}},
+		Complete: config.GateList{Commands: []config.GateConfig{{Name: "complete", Command: []string{"complete"}, Required: &required}}},
 	}}, Runner: qualityPassRunner{}, Ephemeral: true})
 	if err != nil {
 		t.Fatal(err)
@@ -291,7 +288,7 @@ func TestQualityCoverageHelpersHandleInputs(t *testing.T) {
 }
 
 func TestQualityResultAndStageHelpers(t *testing.T) {
-	result := qualityErrorResult("sonar", "deep", "quality", true, errors.New("token=secret"))
+	result := qualityErrorResult("sonar", "complete", "quality", true, errors.New("token=secret"))
 	if result.Status != gates.Error || !result.Required || strings.Contains(result.Detail, "secret") {
 		t.Fatalf("unexpected quality error result: %+v", result)
 	}
@@ -342,7 +339,7 @@ func TestRunQualityReportsCoverageDirectoryFailure(t *testing.T) {
 	}
 	cfg := config.Default(root)
 	cfg.Quality.Sonar.Enabled = true
-	if _, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "coverage", Stage: "deep", Config: cfg, Runner: qualityPassRunner{}, Ephemeral: true}); err == nil || !strings.Contains(err.Error(), "create Go coverage directory") {
+	if _, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "coverage", Stage: "complete", Config: cfg, Runner: qualityPassRunner{}, Ephemeral: true}); err == nil || !strings.Contains(err.Error(), "create Go coverage directory") {
 		t.Fatalf("coverage directory failure was not reported: %v", err)
 	}
 }
@@ -360,7 +357,7 @@ func TestRunQualityTracksCoverageWhenSonarIsEnabled(t *testing.T) {
 	cfg.Quality.CodeQL.Enabled = false
 	cfg.Quality.Sonar.Enabled = true
 	cfg.Quality.Sonar.TokenEnv = ""
-	result, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "coverage-run", Stage: "deep", Config: cfg, Runner: runner, Ephemeral: true})
+	result, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "coverage-run", Stage: "complete", Config: cfg, Runner: runner, Ephemeral: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +386,7 @@ func TestRunQualityOmitsCoverageWhenGoTestsFail(t *testing.T) {
 	cfg.Quality.CodeQL.Enabled = false
 	cfg.Quality.Sonar.Enabled = true
 	cfg.Quality.Sonar.TokenEnv = ""
-	result, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "coverage-fail", Stage: "deep", Config: cfg, Runner: qualityFailingTestRunner{}, Ephemeral: true})
+	result, err := RunQuality(context.Background(), QualityOptions{Root: root, RunID: "coverage-fail", Stage: "complete", Config: cfg, Runner: qualityFailingTestRunner{}, Ephemeral: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +446,7 @@ func TestRunQualityWritesPartialReportAndStaleResultsOnCodeQLError(t *testing.T)
 	outside := filepath.Join(root, "..", "outside.sarif")
 	required := true
 	_, err := RunQuality(context.Background(), QualityOptions{
-		Root: root, RunID: "quality", Stage: "deep", Config: config.Config{Quality: config.QualityConfig{
+		Root: root, RunID: "quality", Stage: "complete", Config: config.Config{Quality: config.QualityConfig{
 			Fast:   config.GateList{Commands: []config.GateConfig{{Name: "mutator", Command: []string{"mutate"}, Required: &required}}},
 			CodeQL: config.CodeQLConfig{Enabled: true, Required: true, Language: "go", SARIFPath: outside},
 		}}, Runner: qualityMutatingCodeQLRunner{}, Ephemeral: true,

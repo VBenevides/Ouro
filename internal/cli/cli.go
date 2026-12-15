@@ -45,9 +45,9 @@ type helpEntry struct {
 var helpEntries = map[string]helpEntry{
 	"help":     {"show command descriptions and detailed usage", "ouro help [command]", "command  optional command name for detailed help"},
 	"version":  {"print the embedded Ouro version", "ouro version", "none"},
-	"init":     {"initialize or refresh Ouro quality metadata in an existing project", "ouro init [--force] [--level LEVEL] [--root PATH]", "--root PATH      project root (default: current directory)\n--force          refresh existing configuration and detected integrations\n--level LEVEL    fast, deep, or strict; defaults to fast"},
+	"init":     {"initialize or refresh Ouro quality metadata in an existing project", "ouro init [--force] [--level LEVEL] [--root PATH]", "--root PATH      project root (default: current directory)\n--force          refresh existing configuration and detected integrations\n--level LEVEL    fast or complete; defaults to fast"},
 	"doctor":   {"check configuration, language coverage, Git, tools, and quality preflight", "ouro doctor [--root PATH] [--json]", "--root PATH  project root\n--json       write machine-readable diagnostics and a quality plan"},
-	"quality":  {"run configured quality gates or inspect readiness", "ouro quality [--root PATH] [--stage STAGE] [--item [NAME]] [--run-id ID] [--plan] [--json]", "--root PATH   project root (default: current directory)\n--stage STAGE  fast, deep (fast + deep), or strict (fast + deep + strict); defaults to quality.profile or fast\n--item [NAME] exact configured gate name; repeatable or comma-separated; omit NAME to list all project items without execution\n--run-id ID    durable quality run ID; generated when omitted\n--plan         report gate discovery and local readiness without running gates\n--json         write the item list, plan, or completed run result as JSON"},
+	"quality":  {"run configured quality gates or inspect readiness", "ouro quality [--root PATH] [--stage STAGE] [--item [NAME]] [--run-id ID] [--plan] [--json]", "--root PATH   project root (default: current directory)\n--stage STAGE  fast, or complete (fast + complete); defaults to quality.profile or fast\n--item [NAME] exact configured gate name; repeatable or comma-separated; omit NAME to list all project items without execution\n--run-id ID    durable quality run ID; generated when omitted\n--plan         report gate discovery and local readiness without running gates\n--json         write the item list, plan, or completed run result as JSON"},
 	"runs":     {"group older quality runs into folders", "ouro runs group [--root PATH] [--size N] [--keep N] [--dry-run]", "--root PATH  project root (default: current directory)\n--size N     runs in each group folder (default: 10)\n--keep N     newest runs that stay at the root (default: 2)\n--dry-run    list the moves without changing files"},
 	"skill":    {"print the embedded ouro-quality SKILL.md", "ouro skill", "none"},
 	"update":   {"update Ouro from the main branch on GitHub (needs git and go)", "ouro update [--check]", "--check  report whether main has a newer VERSION without installing it"},
@@ -165,7 +165,7 @@ func collectDoctorChecks(root string) ([]doctorCheck, []languages.Detection, *qu
 	checks = append(checks, doctorToolChecks(cfg)...)
 	profile := cfg.Quality.Profile
 	if profile == "" {
-		profile = "deep"
+		profile = "complete"
 	}
 	planned, planErr := qualityplan.BuildPlan(context.Background(), qualityplan.PlanOptions{Root: root, Config: cfg, Profile: profile})
 	if planErr != nil {
@@ -180,7 +180,7 @@ func collectDoctorChecks(root string) ([]doctorCheck, []languages.Detection, *qu
 
 func doctorToolChecks(cfg config.Config) []doctorCheck {
 	checks := []doctorCheck{}
-	for _, list := range []config.GateList{cfg.Quality.Fast, cfg.Quality.Deep, cfg.Quality.Strict} {
+	for _, list := range []config.GateList{cfg.Quality.Fast, cfg.Quality.Complete} {
 		for _, gate := range list.Commands {
 			command := gate.Run
 			if len(gate.Command) > 0 {
@@ -225,7 +225,7 @@ func runQuality(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet("quality", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	root := flags.String("root", projectRoot(), projectRootHelp)
-	stage := flags.String("stage", "", "quality profile: fast, deep, or strict")
+	stage := flags.String("stage", "", "quality profile: fast or complete")
 	runID := flags.String("run-id", "", "durable quality run ID; generated when omitted")
 	planOnly := flags.Bool("plan", false, "report local readiness without running gates")
 	jsonOutput := flags.Bool("json", false, "write the plan or run result as JSON")
@@ -247,7 +247,7 @@ func runQuality(args []string, out, errOut io.Writer) int {
 	if stageExplicit {
 		value := strings.ToLower(strings.TrimSpace(*stage))
 		if !validQualityStage(value) {
-			_, _ = fmt.Fprintf(errOut, "ouro quality: invalid quality stage %q\n", *stage)
+			_, _ = fmt.Fprintf(errOut, "ouro quality: invalid quality stage %q; use \"fast\" or \"complete\"%s\n", *stage, removedStageNote(strings.ToLower(strings.TrimSpace(*stage))))
 			return 2
 		}
 	}
@@ -270,12 +270,12 @@ func runQuality(args []string, out, errOut io.Writer) int {
 	if !stageExplicit {
 		stageValue = cfg.Quality.Profile
 		if stageValue == "" {
-			stageValue = "deep"
+			stageValue = "complete"
 		}
 	}
 	stageValue = strings.ToLower(strings.TrimSpace(stageValue))
 	if !validQualityStage(stageValue) {
-		_, _ = fmt.Fprintf(errOut, "ouro quality: invalid quality stage %q\n", stageValue)
+		_, _ = fmt.Fprintf(errOut, "ouro quality: invalid quality stage %q; use \"fast\" or \"complete\"%s\n", stageValue, removedStageNote(stageValue))
 		return 2
 	}
 	if items.requested && len(items.names) == 0 {
@@ -287,8 +287,16 @@ func runQuality(args []string, out, errOut io.Writer) int {
 	return runSelectedQualityExecution(abs, cfg, stageValue, qualityExecutionSelection{runID: strings.TrimSpace(*runID), items: items.names}, *jsonOutput, out, errOut)
 }
 
+// removedStageNote explains the two quality levels that Ouro no longer accepts.
+func removedStageNote(stage string) string {
+	if stage == "deep" || stage == "strict" {
+		return " (the " + stage + " level was removed)"
+	}
+	return ""
+}
+
 func validQualityStage(stage string) bool {
-	return stage == "fast" || stage == "deep" || stage == "strict"
+	return stage == "fast" || stage == "complete"
 }
 
 func appendQualityItems(items *[]string, value string) error {
@@ -596,7 +604,7 @@ func parseInitOptions(args []string, errOut io.Writer) (initCommandOptions, bool
 		args = args[1:]
 	}
 	force := flags.Bool("force", false, "refresh existing configuration and detected integrations")
-	level := flags.String("level", "", "quality profile: fast, deep, or strict")
+	level := flags.String("level", "", "quality profile: fast or complete")
 	if err := flags.Parse(args); err != nil {
 		return initCommandOptions{}, false
 	}

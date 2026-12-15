@@ -158,7 +158,7 @@ func RunSonar(ctx context.Context, root string, cfg config.SonarConfig, runner p
 	execution := sonarExecution{
 		ctx: operationContext, root: root, cfg: cfg, runner: runner, client: client, mode: mode,
 		executable: executable, declaredOutputs: declaredOutputs, settings: settings,
-		result: Result{Name: "sonar", Level: "deep", Category: "quality", Required: cfg.Required, Command: []string{executable}, StartedAt: time.Now().UTC(), ExitCode: -1, Tool: "sonar"},
+		result: Result{Name: "sonar", Level: "complete", Category: "quality", Required: cfg.Required, Command: []string{executable}, StartedAt: time.Now().UTC(), ExitCode: -1, Tool: "sonar"},
 		report: SonarReport{SchemaVersion: SonarReportSchemaVersion, ReportID: fmt.Sprintf("sonar-%d", time.Now().UnixNano()), GeneratedAt: time.Now().UTC(), ProjectKey: cfg.ProjectKey, ProjectName: cfg.ProjectName, URL: safeSonarURL(cfg.URL), Warnings: []string{}, QualityGate: SonarQualityGateReport{Conditions: []SonarQualityCondition{}}},
 	}
 	execution.branch = ouGit.CurrentBranch(operationContext, root, runner)
@@ -214,7 +214,7 @@ func (e *sonarExecution) run() SonarOutcome {
 }
 
 func (e *sonarExecution) updateInputIdentity() {
-	e.result.InputHash, _ = EffectiveInputHash(e.root, Gate{Name: "sonar", Level: "deep", Category: "quality", Required: e.cfg.Required, Command: []string{e.executable}, Tool: "sonar", DeclaredInputs: map[string]string{"url": e.cfg.URL, "project_key": e.cfg.ProjectKey, "organization": e.cfg.Organization, "settings_path": e.settings.path, "settings_digest": e.settings.digest, "mode": e.cfg.Mode, "branch": e.branch, "executable": e.executable, "token": os.Getenv(e.cfg.TokenEnv)}}, e.result.ProjectSnapshot)
+	e.result.InputHash, _ = EffectiveInputHash(e.root, Gate{Name: "sonar", Level: "complete", Category: "quality", Required: e.cfg.Required, Command: []string{e.executable}, Tool: "sonar", DeclaredInputs: map[string]string{"url": e.cfg.URL, "project_key": e.cfg.ProjectKey, "organization": e.cfg.Organization, "settings_path": e.settings.path, "settings_digest": e.settings.digest, "mode": e.cfg.Mode, "branch": e.branch, "executable": e.executable, "token": os.Getenv(e.cfg.TokenEnv)}}, e.result.ProjectSnapshot)
 	e.result.Fresh = e.result.InputHash != ""
 }
 

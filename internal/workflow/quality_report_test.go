@@ -13,7 +13,7 @@ import (
 func TestWriteQualityReportsPreservesCheckOutput(t *testing.T) {
 	root := t.TempDir()
 	started := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	report := BuildQualityReport("deep", []string{"fast", "deep"}, "FAIL", []gates.Result{{
+	report := BuildQualityReport("complete", []string{"fast", "complete"}, "FAIL", []gates.Result{{
 		Name: "go-lint", Level: "fast", Category: "linting", Status: gates.Fail, Required: true,
 		Command: []string{"go", "vet", "./..."},
 		Detail:  "lint failed", Stdout: "stdout finding", Stderr: "stderr finding", ExitCode: 1,
@@ -47,7 +47,7 @@ func TestWriteQualityReportsPreservesCheckOutput(t *testing.T) {
 
 func TestRunScopedQualityReportsAreImmutable(t *testing.T) {
 	root := t.TempDir()
-	report := BuildQualityReport("deep", []string{"fast", "deep"}, "FAIL", []gates.Result{{Name: "go-test", Level: "deep", Status: gates.Fail, Required: true, Fresh: true}})
+	report := BuildQualityReport("complete", []string{"fast", "complete"}, "FAIL", []gates.Result{{Name: "go-test", Level: "complete", Status: gates.Fail, Required: true, Fresh: true}})
 	jsonPath, markdownPath, err := WriteQualityReportsForRun(root, "001-quality", report)
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +79,8 @@ func TestRunScopedQualityReportsAreImmutable(t *testing.T) {
 
 func TestQualityReportRedactsAndBoundsCheckDiagnostics(t *testing.T) {
 	const secret = "squ_live_secret"
-	report := BuildQualityReport("deep", []string{"fast", "deep"}, "FAIL", []gates.Result{{
-		Name: "sonar", Level: "deep", Status: gates.Fail, Required: true,
+	report := BuildQualityReport("complete", []string{"fast", "complete"}, "FAIL", []gates.Result{{
+		Name: "sonar", Level: "complete", Status: gates.Fail, Required: true,
 		Command: []string{"sonar-scanner", "-Dsonar.token=" + secret},
 		Detail:  "token=" + secret, Stdout: strings.Repeat("x", qualityReportDiagnosticLimit+1),
 		Fresh: true,
@@ -95,36 +95,36 @@ func TestQualityReportRedactsAndBoundsCheckDiagnostics(t *testing.T) {
 }
 
 func TestQualityReportValidationBranches(t *testing.T) {
-	base := BuildQualityReport("deep", []string{"fast", "deep"}, "PASS", nil)
+	base := BuildQualityReport("complete", []string{"fast", "complete"}, "PASS", nil)
 	cases := []struct {
 		name   string
 		mutate func(*QualityReport)
 	}{
 		{"version", func(r *QualityReport) { r.SchemaVersion++ }},
 		{"stage", func(r *QualityReport) { r.RequestedStage = "fast" }},
-		{"levels", func(r *QualityReport) { r.IncludedStages = []string{"deep"} }},
+		{"levels", func(r *QualityReport) { r.IncludedStages = []string{"complete"} }},
 		{"status", func(r *QualityReport) { r.Status = "UNKNOWN" }},
 		{"timestamp", func(r *QualityReport) { r.GeneratedAt = time.Time{} }},
 		{"execution error", func(r *QualityReport) { r.ExecutionError = "failed" }},
 		{"required failure", func(r *QualityReport) {
-			r.Checks = []QualityCheckReport{{Name: "gate", Level: "deep", Status: gates.Fail, Required: true, Fresh: true}}
+			r.Checks = []QualityCheckReport{{Name: "gate", Level: "complete", Status: gates.Fail, Required: true, Fresh: true}}
 		}},
-		{"invalid check", func(r *QualityReport) { r.Checks = []QualityCheckReport{{Level: "deep", Status: gates.Pass}} }},
+		{"invalid check", func(r *QualityReport) { r.Checks = []QualityCheckReport{{Level: "complete", Status: gates.Pass}} }},
 		{"outside stage", func(r *QualityReport) {
-			r.Checks = []QualityCheckReport{{Name: "gate", Level: "strict", Status: gates.Pass}}
+			r.Checks = []QualityCheckReport{{Name: "gate", Level: "removed", Status: gates.Pass}}
 		}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			report := base
 			test.mutate(&report)
-			if err := report.ValidateDeep(); err == nil {
+			if err := report.ValidateComplete(); err == nil {
 				t.Fatal("invalid quality report was accepted")
 			}
 		})
 	}
-	blocked := BuildQualityReport("deep", []string{"fast", "deep"}, "BLOCKED", nil)
-	if err := blocked.ValidateDeep(); err == nil {
+	blocked := BuildQualityReport("complete", []string{"fast", "complete"}, "BLOCKED", nil)
+	if err := blocked.ValidateComplete(); err == nil {
 		t.Fatal("blocked report without a required failure was accepted")
 	}
 }
@@ -135,44 +135,44 @@ func TestQualityReportV2StatusesAndLegacyV1Compatibility(t *testing.T) {
 		status string
 		gate   gates.Result
 	}{
-		{status: "PASS", gate: gates.Result{Name: "test", Level: "deep", Status: gates.Pass, Required: true, Fresh: true}},
-		{status: "PASS_WITH_WARNINGS", gate: gates.Result{Name: "lint", Level: "deep", Status: gates.Fail, Fresh: true}},
-		{status: "FAIL", gate: gates.Result{Name: "test", Level: "deep", Status: gates.Fail, Required: true, Fresh: true}},
-		{status: "BLOCKED", gate: gates.Result{Name: "test", Level: "deep", Status: gates.Skipped, Required: true, Fresh: true}},
+		{status: "PASS", gate: gates.Result{Name: "test", Level: "complete", Status: gates.Pass, Required: true, Fresh: true}},
+		{status: "PASS_WITH_WARNINGS", gate: gates.Result{Name: "lint", Level: "complete", Status: gates.Fail, Fresh: true}},
+		{status: "FAIL", gate: gates.Result{Name: "test", Level: "complete", Status: gates.Fail, Required: true, Fresh: true}},
+		{status: "BLOCKED", gate: gates.Result{Name: "test", Level: "complete", Status: gates.Skipped, Required: true, Fresh: true}},
 	} {
-		report := BuildQualityReport("deep", []string{"fast", "deep"}, test.status, []gates.Result{test.gate})
+		report := BuildQualityReport("complete", []string{"fast", "complete"}, test.status, []gates.Result{test.gate})
 		report.GeneratedAt = generated
-		if err := report.ValidateDeep(); err != nil {
+		if err := report.ValidateComplete(); err != nil {
 			t.Fatalf("%s report rejected: %v", test.status, err)
 		}
 	}
 
 	for _, status := range []string{"NOT_CONFIGURED", "STALE", "ERROR", "CANCELLED"} {
-		report := BuildQualityReport("deep", []string{"fast", "deep"}, status, nil)
+		report := BuildQualityReport("complete", []string{"fast", "complete"}, status, nil)
 		report.GeneratedAt = generated
-		if err := report.ValidateDeep(); err == nil {
+		if err := report.ValidateComplete(); err == nil {
 			t.Fatalf("incomplete %s report was accepted as a baseline", status)
 		}
 	}
 
 	legacy := QualityReport{
-		SchemaVersion: 1, GeneratedAt: generated, RequestedStage: "deep",
-		IncludedStages: []string{"fast", "deep"}, Status: "BLOCKED",
-		Checks: []QualityCheckReport{{Name: "test", Level: "deep", Status: gates.Fail, Required: true, Fresh: true}},
+		SchemaVersion: 1, GeneratedAt: generated, RequestedStage: "complete",
+		IncludedStages: []string{"fast", "complete"}, Status: "BLOCKED",
+		Checks: []QualityCheckReport{{Name: "test", Level: "complete", Status: gates.Fail, Required: true, Fresh: true}},
 	}
-	if err := legacy.ValidateDeep(); err != nil {
+	if err := legacy.ValidateComplete(); err != nil {
 		t.Fatalf("historical v1 BLOCKED report was rejected: %v", err)
 	}
 	legacy.Status = "FAIL"
-	if err := legacy.ValidateDeep(); err == nil {
+	if err := legacy.ValidateComplete(); err == nil {
 		t.Fatal("v1 report accepted the v2 FAIL status")
 	}
 }
 
 func TestQualityReportPersistsExplicitStaleGate(t *testing.T) {
 	root := t.TempDir()
-	report := BuildQualityReport("deep", []string{"fast", "deep"}, "STALE", []gates.Result{{
-		Name: "test", Level: "deep", Status: gates.Pass, Required: true, Fresh: true, Stale: true,
+	report := BuildQualityReport("complete", []string{"fast", "complete"}, "STALE", []gates.Result{{
+		Name: "test", Level: "complete", Status: gates.Pass, Required: true, Fresh: true, Stale: true,
 	}})
 	path, markdownPath, err := WriteQualityReports(root, report)
 	if err != nil {

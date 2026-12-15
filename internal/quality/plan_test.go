@@ -68,18 +68,18 @@ func TestBuildPlanReportsGoPythonGatesAndReadiness(t *testing.T) {
 	})
 	cfg := config.Default(root)
 	cfg.Languages = map[string]config.LanguageConfig{
-		"go":     {Mode: "enabled", Level: "deep"},
-		"python": {Mode: "enabled", Level: "deep"},
+		"go":     {Mode: "enabled", Level: "complete"},
+		"python": {Mode: "enabled", Level: "complete"},
 	}
 	runner := &versionRunner{}
-	plan, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "deep", Runner: runner, LookupExecutable: foundExecutable})
+	plan, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "complete", Runner: runner, LookupExecutable: foundExecutable})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := plan.Validate(); err != nil {
 		t.Fatalf("built plan is invalid: %v", err)
 	}
-	if plan.Profile.Name != "deep" || strings.Join(plan.Profile.IncludedStages, ",") != "fast,deep" {
+	if plan.Profile.Name != "complete" || strings.Join(plan.Profile.IncludedStages, ",") != "fast,complete" {
 		t.Fatalf("profile selection = %+v", plan.Profile)
 	}
 	assertGoPythonComponents(t, plan)
@@ -224,7 +224,7 @@ func TestBuildPlanShowsSonarUnverifiedAndRedactsSecrets(t *testing.T) {
 		},
 	}
 	cfg.Quality.Sonar = config.SonarConfig{Enabled: true, URL: "https://sonar.example/do-not-leak", Mode: "remote", TokenEnv: "SONAR_TOKEN", ProjectKey: "project"}
-	first, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "deep", Runner: &versionRunner{}, LookupExecutable: foundExecutable})
+	first, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "complete", Runner: &versionRunner{}, LookupExecutable: foundExecutable})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestBuildPlanShowsSonarUnverifiedAndRedactsSecrets(t *testing.T) {
 	}
 	cfg.Languages["go"].Overrides["go-vet"] = config.CommandOverride{Command: []string{"go", "vet", "./...", "--token", "changed-secret"}, Environment: map[string]string{"API_TOKEN": "changed-secret"}}
 	cfg.Quality.Sonar.URL = "https://sonar.example/changed-secret"
-	second, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "deep", Runner: &versionRunner{}, LookupExecutable: foundExecutable})
+	second, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "complete", Runner: &versionRunner{}, LookupExecutable: foundExecutable})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestBuildPlanReportsCodeQLWithoutExecutingConfiguredAnalyzer(t *testing.T) 
 	cfg.Languages = map[string]config.LanguageConfig{"go": {Mode: "enabled", Level: "fast"}}
 	cfg.Quality.CodeQL = config.CodeQLConfig{Enabled: true, Required: true, Language: "go", Version: "2.15", Executable: "./scripts/codeql"}
 	runner := &versionRunner{}
-	plan, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "deep", Runner: runner, LookupExecutable: foundExecutable})
+	plan, err := BuildPlan(context.Background(), PlanOptions{Root: root, Config: cfg, Profile: "complete", Runner: runner, LookupExecutable: foundExecutable})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestBuildPlanUsesCanonicalRootAndConfiguredProfileFallback(t *testing.T) {
 	if fromAlias.PlanID != fromRoot.PlanID || fromAlias.Project.ID != fromRoot.Project.ID {
 		t.Fatal("symlink and canonical roots produced different identities")
 	}
-	if fromAlias.Profile.Name != "fast" || !containsStage(fromAlias, "fast") || containsStage(fromAlias, "deep") {
+	if fromAlias.Profile.Name != "fast" || !containsStage(fromAlias, "fast") || containsStage(fromAlias, "complete") {
 		t.Fatalf("configuration profile fallback ignored: %+v", fromAlias.Profile)
 	}
 	for _, component := range fromAlias.Components {

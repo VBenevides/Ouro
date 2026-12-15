@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -204,8 +205,8 @@ func TestQualityPlanUsesConfiguredProfileWithoutRunningGates(t *testing.T) {
 
 func TestQualityPlanExplicitProfileAndDoctorReuseConfiguration(t *testing.T) {
 	dir, goLog := qualityPlanFixture(t)
-	plan := runQualityPlanJSON(t, dir, "--stage", "deep")
-	if plan.Profile.Name != "deep" || !strings.Contains(strings.Join(plan.Profile.IncludedStages, ","), "deep") {
+	plan := runQualityPlanJSON(t, dir, "--stage", "complete")
+	if plan.Profile.Name != "complete" || !strings.Contains(strings.Join(plan.Profile.IncludedStages, ","), "complete") {
 		t.Fatalf("explicit profile did not override config: %+v", plan.Profile)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".ouro", "quality")); !os.IsNotExist(err) {
@@ -279,7 +280,7 @@ func TestQualityReturnsFailureForRequiredGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	required := true
-	cfg.Quality.Deep.Commands = []config.GateConfig{{Name: "required-failure", Command: []string{"false"}, Required: &required}}
+	cfg.Quality.Complete.Commands = []config.GateConfig{{Name: "required-failure", Command: []string{"false"}, Required: &required}}
 	if err := config.Write(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -492,12 +493,12 @@ func TestConfigureInitAddsFastLanguagesAndDetectedQualityTools(t *testing.T) {
 	}
 }
 
-func TestConfigureInitDefaultsToFastWithoutDeepResources(t *testing.T) {
+func TestConfigureInitDefaultsToFastWithoutCompleteResources(t *testing.T) {
 	cfg := config.Default("/tmp/Ouro")
 	detections := []languages.Detection{{Language: "go", Supported: true}}
 	configured := configureInit(cfg, initIntegrations{detections: detections}, false, "")
 	if configured.Quality.Profile != "fast" || configured.Languages["go"].Level != "fast" {
-		t.Fatalf("without deep resources, init selected the wrong profile: %+v", configured)
+		t.Fatalf("without complete resources, init selected the wrong profile: %+v", configured)
 	}
 }
 
@@ -507,8 +508,8 @@ func TestConfigureInitHonorsExplicitQualityLevel(t *testing.T) {
 	configured := configureInit(cfg, initIntegrations{
 		detections: detections,
 		codeQLPath: "/usr/bin/codeql",
-	}, false, "strict")
-	if configured.Quality.Profile != "strict" || configured.Languages["go"].Level != "strict" {
+	}, false, "complete")
+	if configured.Quality.Profile != "complete" || configured.Languages["go"].Level != "complete" {
 		t.Fatalf("explicit quality level was not applied: %+v", configured)
 	}
 }
@@ -578,7 +579,7 @@ func TestInitForceRefreshesDetectedProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Languages["go"] = config.LanguageConfig{Mode: "disabled", Level: "deep", ProfileVersion: languages.ProfileVersion}
+	cfg.Languages["go"] = config.LanguageConfig{Mode: "disabled", Level: "complete", ProfileVersion: languages.ProfileVersion}
 	if err := config.Write(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +595,7 @@ func TestInitForceRefreshesDetectedProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Languages["go"].Mode != "disabled" || cfg.Languages["go"].Level != "deep" {
+	if cfg.Languages["go"].Mode != "disabled" || cfg.Languages["go"].Level != "complete" {
 		t.Fatalf("force overwrote custom language profile: %+v", cfg.Languages["go"])
 	}
 	if profile := cfg.Languages["python"]; profile.Mode != "enabled" || profile.Level != "fast" {
@@ -879,5 +880,72 @@ func TestSkillCommandPrintsEmbeddedSkill(t *testing.T) {
 	}
 	if !strings.HasPrefix(out.String(), "---\nname: ouro-quality\n") {
 		t.Fatalf("unexpected skill output: %.80q", out.String())
+	}
+}
+
+func TestQualityRejectsRemovedStagesWithAHardError(t *testing.T) {
+	for _, stage := range []string{"deep", "strict", "DEEP"} {
+		var out, errOut bytes.Buffer
+		code := Run([]string{"quality", "--plan", "--stage", stage}, &out, &errOut)
+		if code != 2 || !strings.Contains(errOut.String(), `use "fast" or "complete"`) || strings.Contains(out.String(), "Quality preflight") {
+			t.Fatalf("stage %q: code=%d output=%q error=%q", stage, code, out.String(), errOut.String())
+		}
+	}
+}
+
+func TestInitRejectsRemovedLevelsWithAHardError(t *testing.T) {
+	for _, level := range []string{"deep", "strict"} {
+		root := t.TempDir()
+		var out, errOut bytes.Buffer
+		if code := Run([]string{"init", "--level", level, "--root", root}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "was removed") || !strings.Contains(errOut.String(), "complete") {
+			t.Fatalf("level %q: code=%d error=%q", level, code, errOut.String())
+		}
+		if _, err := os.Stat(filepath.Join(root, ".ouro")); !os.IsNotExist(err) {
+			t.Fatalf("level %q wrote metadata despite the error: %v", level, err)
+		}
+	}
+}
+
+func TestQualityStageDefaultsToConfiguredProfile(t *testing.T) {
+	dir, _ := qualityPlanFixture(t)
+	if plan := runQualityPlanJSON(t, dir); plan.Profile.Name != "fast" {
+		t.Fatalf("configured fast profile was not used: %+v", plan.Profile)
+	}
+	cfg, path, err := config.LoadFromRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Quality.Profile = "complete"
+	if err := config.Write(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if plan := runQualityPlanJSON(t, dir); plan.Profile.Name != "complete" || strings.Join(plan.Profile.IncludedStages, ",") != "fast,complete" {
+		t.Fatalf("configured complete profile was not used: %+v", plan.Profile)
+	}
+}
+
+func TestDoctorNamesCompleteProfileAndNeverDeep(t *testing.T) {
+	dir, _ := qualityPlanFixture(t)
+	cfg, path, err := config.LoadFromRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Quality.Profile = "complete"
+	cfg.Languages = map[string]config.LanguageConfig{"go": {Mode: "enabled", Level: "complete"}}
+	if err := config.Write(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	_ = Run([]string{"doctor", "--root", dir}, &out, &errOut)
+	if !strings.Contains(out.String(), "complete profile") || regexp.MustCompile(`(?i)\bdeep\b`).MatchString(strings.ReplaceAll(out.String(), dir, "")) {
+		t.Fatalf("doctor output names the wrong profile: %s", out.String())
+	}
+	out.Reset()
+	_ = Run([]string{"doctor", "--root", dir, "--json"}, &out, &errOut)
+	var doctor struct {
+		QualityPlan *quality.Plan `json:"quality_plan"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &doctor); err != nil || doctor.QualityPlan == nil || doctor.QualityPlan.Profile.Name != "complete" {
+		t.Fatalf("doctor plan JSON profile: %+v, %v", doctor.QualityPlan, err)
 	}
 }

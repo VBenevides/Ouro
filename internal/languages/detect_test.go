@@ -40,7 +40,7 @@ func TestComposeUsesExistingPythonTypeCheckerAndLevel(t *testing.T) {
 		t.Fatalf("detections: %+v, %v", detections, err)
 	}
 	cfg := config.Default(root)
-	cfg.Languages = map[string]config.LanguageConfig{"python": {Mode: "enabled", Level: "deep"}}
+	cfg.Languages = map[string]config.LanguageConfig{"python": {Mode: "enabled", Level: "complete"}}
 	gates, err := Compose(root, cfg, detections)
 	if err != nil {
 		t.Fatal(err)
@@ -76,14 +76,13 @@ func TestComposeKeepsGoFormatterCheckForReadOnlyCallers(t *testing.T) {
 	t.Fatal("Go formatter gate missing")
 }
 
-func TestDetectsRustWebToolsAndComposesStrictProfiles(t *testing.T) {
+func TestDetectsRustWebToolsAndComposesCompleteProfiles(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
 		"Cargo.toml":         "[package]\nname = \"demo\"\n",
 		"lib.rs":             "fn main() {}\n",
 		"nextest.toml":       "[profile.default]\n",
 		"cargo-mutants.toml": "timeout = 10\n",
-		"miri.toml":          "[miri]\n",
 		"pyproject.toml":     "[tool.pyright]\n[tool.mypy]\n",
 		"main.py":            "print('ok')\n",
 		"mutmut-config.toml": "[mutmut]\n",
@@ -106,10 +105,10 @@ func TestDetectsRustWebToolsAndComposesStrictProfiles(t *testing.T) {
 	}
 	cfg := config.Default(root)
 	cfg.Languages = map[string]config.LanguageConfig{
-		"rust":       {Mode: "enabled", Level: "strict"},
-		"python":     {Mode: "enabled", Level: "strict"},
-		"javascript": {Mode: "enabled", Level: "strict"},
-		"typescript": {Mode: "enabled", Level: "strict"},
+		"rust":       {Mode: "enabled", Level: "complete"},
+		"python":     {Mode: "enabled", Level: "complete"},
+		"javascript": {Mode: "enabled", Level: "complete"},
+		"typescript": {Mode: "enabled", Level: "complete"},
 	}
 	gates, err := Compose(root, cfg, detections)
 	if err != nil || len(gates) == 0 {
@@ -119,7 +118,7 @@ func TestDetectsRustWebToolsAndComposesStrictProfiles(t *testing.T) {
 	for _, gate := range gates {
 		names[gate.Name] = true
 	}
-	for _, name := range []string{"rust-mutation", "rust-miri", "python-mutation", "javascript-format", "javascript-test", "typescript-typecheck"} {
+	for _, name := range []string{"rust-mutation", "python-mutation", "javascript-format", "javascript-test", "typescript-typecheck"} {
 		if !names[name] {
 			t.Fatalf("missing composed gate %q: %v", name, names)
 		}
@@ -214,8 +213,8 @@ func TestResolveReportsGoPythonTestGatesAndPreservesV1Requirements(t *testing.T)
 	}
 	cfg := config.Default(root)
 	cfg.Languages = map[string]config.LanguageConfig{
-		"go":     {Mode: "enabled", Level: "deep"},
-		"python": {Mode: "enabled", Level: "deep"},
+		"go":     {Mode: "enabled", Level: "complete"},
+		"python": {Mode: "enabled", Level: "complete"},
 	}
 	candidates, err := Resolve(root, cfg, detections)
 	if err != nil {
@@ -328,7 +327,7 @@ func TestResolveCatalogsAllSupportedLanguageProfiles(t *testing.T) {
 		want      []string
 	}{
 		{Detection{Language: "go", Root: root, Supported: true}, []string{"go-format", "go-vet", "go-test", "go-lint", "go-race", "go-vulncheck"}},
-		{Detection{Language: "rust", Root: root, Supported: true}, []string{"rust-format", "rust-check", "rust-clippy", "rust-test", "rust-dependency-audit", "rust-mutation", "rust-miri"}},
+		{Detection{Language: "rust", Root: root, Supported: true}, []string{"rust-format", "rust-check", "rust-clippy", "rust-test", "rust-dependency-audit", "rust-mutation"}},
 		{Detection{Language: "python", Root: root, Supported: true}, []string{"python-format", "python-ruff", "python-typecheck", "python-test", "python-dependency-audit", "python-mutation"}},
 		{Detection{Language: "javascript", Root: root, Supported: true}, []string{"javascript-format", "javascript-lint", "javascript-test", "javascript-dependency-audit", "javascript-mutation"}},
 		{Detection{Language: "typescript", Root: root, Supported: true}, []string{"typescript-format", "typescript-lint", "typescript-test", "typescript-typecheck", "typescript-dependency-audit", "typescript-mutation"}},
@@ -340,7 +339,7 @@ func TestResolveCatalogsAllSupportedLanguageProfiles(t *testing.T) {
 		}
 		profile.detection.Evidence = evidence
 		cfg := config.Default(root)
-		cfg.Languages = map[string]config.LanguageConfig{profile.detection.Language: {Mode: "enabled", Level: "strict"}}
+		cfg.Languages = map[string]config.LanguageConfig{profile.detection.Language: {Mode: "enabled", Level: "complete"}}
 		candidates, err := Resolve(root, cfg, []Detection{profile.detection})
 		if err != nil {
 			t.Fatalf("%s profile: %v", profile.detection.Language, err)
@@ -429,11 +428,11 @@ func writeLanguageFixture(t *testing.T, root string, files map[string]string) {
 func TestLanguageGateTimeoutOverridesWithoutReplacingCommand(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default(root)
-	cfg.Quality.Timeouts = config.QualityTimeouts{Fast: "2s", Deep: "3s", Strict: "4s"}
+	cfg.Quality.Timeouts = config.QualityTimeouts{Fast: "2s", Complete: "3s"}
 	detection := Detection{Language: "go", Root: root, Supported: true}
-	original := profile(detection, "strict")
+	original := profile(detection, "complete")
 	cfg.Languages = map[string]config.LanguageConfig{
-		"go": {Level: "strict", Gates: map[string]config.GatePolicy{"go-test": {Timeout: "250ms"}}},
+		"go": {Level: "complete", Gates: map[string]config.GatePolicy{"go-test": {Timeout: "250ms"}}},
 	}
 	candidates, err := Resolve(root, cfg, []Detection{detection})
 	if err != nil {

@@ -19,13 +19,13 @@ func TestPlannedQualityStatus(t *testing.T) {
 		{name: "required omission", required: true, want: "BLOCKED"},
 		{name: "advisory omission", want: "PASS_WITH_WARNINGS"},
 		{name: "cancelled", required: true, err: context.Canceled, want: "CANCELLED"},
-		{name: "unavailable", required: true, results: []gates.Result{{Name: "test", Level: "deep", Status: gates.Skipped, Required: true, Fresh: true}}, want: "BLOCKED"},
-		{name: "stale", required: true, results: []gates.Result{{Name: "test", Level: "deep", Status: gates.Pass, Required: true, Stale: true}}, want: "STALE"},
-		{name: "failed", required: true, results: []gates.Result{{Name: "test", Level: "deep", Status: gates.Fail, Required: true, Fresh: true}}, want: "FAIL"},
-		{name: "passed", required: true, results: []gates.Result{{Name: "test", Level: "deep", Status: gates.Pass, Required: true, Fresh: true}}, want: "PASS"},
+		{name: "unavailable", required: true, results: []gates.Result{{Name: "test", Level: "complete", Status: gates.Skipped, Required: true, Fresh: true}}, want: "BLOCKED"},
+		{name: "stale", required: true, results: []gates.Result{{Name: "test", Level: "complete", Status: gates.Pass, Required: true, Stale: true}}, want: "STALE"},
+		{name: "failed", required: true, results: []gates.Result{{Name: "test", Level: "complete", Status: gates.Fail, Required: true, Fresh: true}}, want: "FAIL"},
+		{name: "passed", required: true, results: []gates.Result{{Name: "test", Level: "complete", Status: gates.Pass, Required: true, Fresh: true}}, want: "PASS"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := quality.Plan{Gates: []quality.GatePlan{{Name: "test", Stage: "deep", Required: tc.required, Reason: "No test suite source or test-runner configuration was detected"}}}
+			plan := quality.Plan{Gates: []quality.GatePlan{{Name: "test", Stage: "complete", Required: tc.required, Reason: "No test suite source or test-runner configuration was detected"}}}
 			if got := plannedQualityReportStatus(t.TempDir(), plan, tc.results, tc.err); got != tc.want {
 				t.Fatalf("got %s want %s", got, tc.want)
 			}

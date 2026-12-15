@@ -30,10 +30,13 @@ func configureInit(cfg config.Config, integrations initIntegrations, force bool,
 func validateQualityLevel(value string) error {
 	level := strings.ToLower(strings.TrimSpace(value))
 	switch level {
-	case "", "fast", "deep", "strict":
+	case "", "fast", "complete":
 		return nil
 	default:
-		return fmt.Errorf("invalid quality level %q (want fast, deep, or strict)", value)
+		if level == "deep" || level == "strict" {
+			return fmt.Errorf("quality level %q was removed (want fast or complete)", value)
+		}
+		return fmt.Errorf("invalid quality level %q (want fast or complete)", value)
 	}
 }
 

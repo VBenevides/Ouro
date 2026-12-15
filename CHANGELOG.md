@@ -6,6 +6,7 @@ All notable changes to Ouro are documented here.
 
 ### Features
 
+- Rename the `deep` quality level to `complete` and remove the `strict` level. Use `--stage complete`, `--level complete`, `quality.profile: complete`, `quality.complete`, and `quality.timeouts.complete`. Mutation gates now run in `complete`.
 - Add `quality.max_parallel_gates` to limit concurrent gates. Stages with Rust gates default to one active gate.
 - Add `quality.scratch_dir` to select the directory for isolated input mirrors. Relative paths resolve from the project root.
 - Reuse Cargo build artifacts under `.ouro/quality/target` across quality runs.
@@ -18,6 +19,7 @@ All notable changes to Ouro are documented here.
 
 ### Bugfixes
 
+- Reject the removed `deep` and `strict` names in the configuration, `--stage`, and `--level` with an error that names `complete`. Stored `deep` results stay readable.
 - Return `BLOCKED` when a required planned gate does not run. Omitted advisory gates produce `PASS_WITH_WARNINGS` instead of a clean pass.
 - Preserve mirror file modification times so Cargo can reuse cached build artifacts.
 - Do not forward caller Cargo environment variables into gates. Preserve explicit gate environment settings.

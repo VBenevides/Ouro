@@ -485,7 +485,7 @@ func resolveDetection(root string, cfg config.Config, detection Detection) ([]Ga
 		level = "fast"
 	}
 	result := make([]GateCandidate, 0)
-	for _, gate := range profile(detection, "strict") {
+	for _, gate := range profile(detection, "complete") {
 		candidate, err := resolveGateCandidate(root, cfg, detection, policy, mode, level, gate)
 		if err != nil {
 			return nil, err
@@ -514,9 +514,9 @@ func resolveGateCandidate(root string, cfg config.Config, detection Detection, p
 	case gate.Category == "testing" && !hasTestEvidence(detection):
 		candidate.Applicable = false
 		candidate.Reason = "No test suite source or test-runner configuration was detected."
-	case !strictToolConfigured(detection, policy, gate):
+	case !mutationToolConfigured(detection, policy, gate):
 		candidate.Applicable = false
-		candidate.Reason = "Optional strict tool is not configured for this component."
+		candidate.Reason = "Optional mutation tool is not configured for this component."
 	}
 	candidate.Reason = strings.TrimSpace(candidate.Reason + " " + requirementReason(candidate.Gate.Required, source))
 	return candidate, nil
@@ -569,15 +569,13 @@ func hasTestEvidence(detection Detection) bool {
 	return false
 }
 
-func strictToolConfigured(detection Detection, policy config.LanguageConfig, gate gates.Gate) bool {
+func mutationToolConfigured(detection Detection, policy config.LanguageConfig, gate gates.Gate) bool {
 	tool := ""
 	switch gate.Name {
 	case "python-mutation":
 		tool = "mutmut"
 	case "rust-mutation":
 		tool = "cargo-mutants"
-	case "rust-miri":
-		tool = "miri"
 	case "javascript-mutation", "typescript-mutation":
 		tool = "stryker"
 	default:
@@ -640,7 +638,7 @@ func profileGate(d Detection, name, category string, command []string, level str
 
 func profileIncludes(level string, wanted ...string) bool {
 	for _, value := range wanted {
-		if value == level || level == "deep" && value == "fast" || level == "strict" && (value == "fast" || value == "deep") {
+		if value == level || level == "complete" && value == "fast" {
 			return true
 		}
 	}
@@ -654,8 +652,8 @@ func goProfile(d Detection, level string) []gates.Gate {
 		format.Mode = "no-output"
 		result = append(result, format, profileGate(d, "go-vet", "static", []string{"go", "vet", "./..."}, "fast"), profileGate(d, "go-test", "testing", []string{"go", "test", "./..."}, "fast"), profileGate(d, "go-lint", "linting", []string{"golangci-lint", "run"}, "fast"))
 	}
-	if profileIncludes(level, "deep") {
-		result = append(result, profileGate(d, "go-race", "race", []string{"go", "test", "-race", "./..."}, "deep"), profileGate(d, "go-vulncheck", "dependency", []string{"govulncheck", "./..."}, "deep"))
+	if profileIncludes(level, "complete") {
+		result = append(result, profileGate(d, "go-race", "race", []string{"go", "test", "-race", "./..."}, "complete"), profileGate(d, "go-vulncheck", "dependency", []string{"govulncheck", "./..."}, "complete"))
 	}
 	return result
 }
@@ -669,11 +667,11 @@ func pythonProfile(d Detection, level string) []gates.Gate {
 		}
 		result = append(result, profileGate(d, "python-format", "formatting", []string{"ruff", "format", checkFlag, "."}, "fast"), profileGate(d, "python-ruff", "linting", []string{"ruff", "check", "."}, "fast"), profileGate(d, "python-typecheck", typeCheckName, typecheck, "fast"), profileGate(d, "python-test", "testing", []string{"pytest"}, "fast"))
 	}
-	if profileIncludes(level, "deep") {
-		result = append(result, profileGate(d, "python-dependency-audit", "dependency", []string{"pip-audit"}, "deep"))
+	if profileIncludes(level, "complete") {
+		result = append(result, profileGate(d, "python-dependency-audit", "dependency", []string{"pip-audit"}, "complete"))
 	}
-	if level == "strict" {
-		result = append(result, profileGate(d, "python-mutation", "mutation", []string{"mutmut", "run"}, "strict"))
+	if level == "complete" {
+		result = append(result, profileGate(d, "python-mutation", "mutation", []string{"mutmut", "run"}, "complete"))
 	}
 	return result
 }
@@ -683,11 +681,11 @@ func rustProfile(d Detection, level string) []gates.Gate {
 	if profileIncludes(level, "fast") {
 		result = append(result, profileGate(d, "rust-format", "formatting", []string{"cargo", "fmt", checkFlag}, "fast"), profileGate(d, "rust-check", typeCheckName, []string{"cargo", "check", "--all-targets"}, "fast"), profileGate(d, "rust-clippy", "linting", []string{"cargo", "clippy", "--all-targets", "--all-features", "--", "-D", "warnings"}, "fast"), profileGate(d, "rust-test", "testing", []string{"cargo", "test", "--all-features"}, "fast"))
 	}
-	if profileIncludes(level, "deep") {
-		result = append(result, profileGate(d, "rust-dependency-audit", "dependency", []string{"cargo", "audit"}, "deep"))
+	if profileIncludes(level, "complete") {
+		result = append(result, profileGate(d, "rust-dependency-audit", "dependency", []string{"cargo", "audit"}, "complete"))
 	}
-	if level == "strict" {
-		result = append(result, profileGate(d, "rust-mutation", "mutation", []string{"cargo", "mutants"}, "strict"), profileGate(d, "rust-miri", "sanitizer", []string{"cargo", "miri", "test"}, "strict"))
+	if level == "complete" {
+		result = append(result, profileGate(d, "rust-mutation", "mutation", []string{"cargo", "mutants"}, "complete"))
 	}
 	return result
 }
@@ -708,15 +706,15 @@ func webProfile(d Detection, level string) []gates.Gate {
 			result = append(result, profileGate(d, "typescript-typecheck", typeCheckName, []string{"tsc", "--noEmit"}, "fast"))
 		}
 	}
-	if profileIncludes(level, "deep") {
+	if profileIncludes(level, "complete") {
 		packageManager := d.PackageManager
 		if packageManager == "" {
 			packageManager = "npm"
 		}
-		result = append(result, profileGate(d, d.Language+"-dependency-audit", "dependency", []string{packageManager, "audit"}, "deep"))
+		result = append(result, profileGate(d, d.Language+"-dependency-audit", "dependency", []string{packageManager, "audit"}, "complete"))
 	}
-	if level == "strict" {
-		result = append(result, profileGate(d, d.Language+"-mutation", "mutation", []string{"npx", "stryker", "run"}, "strict"))
+	if level == "complete" {
+		result = append(result, profileGate(d, d.Language+"-mutation", "mutation", []string{"npx", "stryker", "run"}, "complete"))
 	}
 	return result
 }

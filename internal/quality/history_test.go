@@ -401,9 +401,39 @@ func TestQualityHistoryRejectsMalformedResultsAndUnknownBaselines(t *testing.T) 
 		t.Fatal("unknown baseline status was accepted")
 	}
 	incomplete := result.Plan
-	incomplete.Profile.IncludedStages = []string{"fast", "deep"}
+	incomplete.Profile.IncludedStages = []string{"fast", "complete"}
 	incomplete.Gates = incomplete.Gates[:1]
 	if baselineStagesComplete(incomplete) {
 		t.Fatal("baseline with an unplanned stage was accepted")
+	}
+}
+
+func TestRunResultHistoryKeepsLegacyDeepResultsReadable(t *testing.T) {
+	root := t.TempDir()
+	legacy := historyFixture(t, "001-quality")
+	legacy.Plan.PlanID = ""
+	legacy.Plan.Profile = ProfileIdentity{Name: "deep", Version: "1", IncludedStages: []string{"fast", "deep"}}
+	legacy.Plan.Gates[1].Stage = "deep"
+	sealed, err := SealPlan(legacy.Plan)
+	if err != nil {
+		t.Fatalf("legacy deep plan rejected: %v", err)
+	}
+	legacy.Plan = sealed
+	if _, err := WriteRunResult(root, legacy); err != nil {
+		t.Fatalf("legacy deep result rejected: %v", err)
+	}
+	loaded, err := LoadRunResult(root, legacy.RunID)
+	if err != nil || loaded.Plan.Profile.Name != "deep" {
+		t.Fatalf("legacy result unreadable: %+v, %v", loaded.Plan.Profile, err)
+	}
+	latest, found, err := LoadLatestBaselineRunResult(root, "")
+	if err != nil || !found || latest.RunID != legacy.RunID {
+		t.Fatalf("legacy result missing from baseline selection: found=%t run=%q err=%v", found, latest.RunID, err)
+	}
+	if _, err := IncludedStages("deep"); err == nil {
+		t.Fatal("a new plan accepted the removed deep profile")
+	}
+	if _, err := IncludedStages("strict"); err == nil {
+		t.Fatal("a new plan accepted the removed strict profile")
 	}
 }

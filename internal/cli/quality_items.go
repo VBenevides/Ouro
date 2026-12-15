@@ -57,7 +57,7 @@ func qualityItemArguments(args []string) []string {
 
 func runQualityItems(root string, cfg config.Config, jsonOutput bool, out, errOut io.Writer) int {
 	// Listing covers all configured stages, not just the default execution profile.
-	plan, err := quality.BuildPlan(context.Background(), quality.PlanOptions{Root: root, Config: cfg, Profile: "strict"})
+	plan, err := quality.BuildPlan(context.Background(), quality.PlanOptions{Root: root, Config: cfg, Profile: "complete"})
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "ouro quality items: %v\n", err)
 		return 1

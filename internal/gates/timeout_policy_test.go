@@ -26,8 +26,8 @@ func (r *timeoutPolicyRunner) Run(_ context.Context, command process.Command) pr
 }
 
 func TestRustTimeoutsUseExistingConfigurableCommandLimits(t *testing.T) {
-	quality := config.QualityConfig{Timeouts: config.QualityTimeouts{Fast: "2s", Deep: "3s", Strict: "4s"}}
-	for _, level := range []string{"fast", "deep", "strict"} {
+	quality := config.QualityConfig{Timeouts: config.QualityTimeouts{Fast: "2s", Complete: "3s"}}
+	for _, level := range []string{"fast", "complete"} {
 		configured, err := FromConfig(level, t.TempDir(), config.GateList{Commands: []config.GateConfig{
 			{Name: "rust-cold", Command: []string{"cargo", "test"}},
 			{Name: "rust-warm", Command: []string{"cargo", "test"}, Timeout: "1s"},

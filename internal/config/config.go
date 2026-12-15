@@ -60,16 +60,14 @@ type QualityConfig struct {
 	ScratchDir          string            `yaml:"scratch_dir,omitempty"`
 	Timeouts            QualityTimeouts   `yaml:"timeouts"`
 	Fast                GateList          `yaml:"fast"`
-	Deep                GateList          `yaml:"deep"`
-	Strict              GateList          `yaml:"strict"`
+	Complete            GateList          `yaml:"complete"`
 	CodeQL              CodeQLConfig      `yaml:"codeql"`
 	Sonar               SonarConfig       `yaml:"sonar"`
 }
 
 type QualityTimeouts struct {
-	Fast   string `yaml:"fast"`
-	Deep   string `yaml:"deep"`
-	Strict string `yaml:"strict"`
+	Fast     string `yaml:"fast"`
+	Complete string `yaml:"complete"`
 }
 
 // ApplyTimeoutDefaults fills absent settings without replacing explicit values.
@@ -77,11 +75,8 @@ func (q *QualityConfig) ApplyTimeoutDefaults() {
 	if q.Timeouts.Fast == "" {
 		q.Timeouts.Fast = "5m"
 	}
-	if q.Timeouts.Deep == "" {
-		q.Timeouts.Deep = "10m"
-	}
-	if q.Timeouts.Strict == "" {
-		q.Timeouts.Strict = "15m"
+	if q.Timeouts.Complete == "" {
+		q.Timeouts.Complete = "10m"
 	}
 	if q.CodeQL.Timeout == "" {
 		q.CodeQL.Timeout = "15m"
@@ -96,10 +91,8 @@ func (q QualityConfig) TimeoutForLevel(level string) time.Duration {
 	q.ApplyTimeoutDefaults()
 	value := q.Timeouts.Fast
 	switch level {
-	case "deep":
-		value = q.Timeouts.Deep
-	case "strict":
-		value = q.Timeouts.Strict
+	case "complete":
+		value = q.Timeouts.Complete
 	}
 	duration, _ := time.ParseDuration(value)
 	return duration
@@ -282,8 +275,7 @@ func validateProjectWorkflow(c Config) error {
 func validateQuality(version int, quality QualityConfig) error {
 	for _, setting := range []struct{ name, value string }{
 		{"quality.timeouts.fast", quality.Timeouts.Fast},
-		{"quality.timeouts.deep", quality.Timeouts.Deep},
-		{"quality.timeouts.strict", quality.Timeouts.Strict},
+		{"quality.timeouts.complete", quality.Timeouts.Complete},
 		{"quality.codeql.timeout", quality.CodeQL.Timeout},
 		{"quality.sonar.timeout", quality.Sonar.Timeout},
 	} {
@@ -291,8 +283,8 @@ func validateQuality(version int, quality QualityConfig) error {
 			return err
 		}
 	}
-	if quality.Profile != "" && quality.Profile != "fast" && quality.Profile != "deep" && quality.Profile != "strict" {
-		return fmt.Errorf("quality.profile has invalid value %q", quality.Profile)
+	if quality.Profile != "" && !ValidLevel(quality.Profile) {
+		return invalidLevelError("quality.profile", quality.Profile)
 	}
 	if err := validateQualityVersion(version, quality); err != nil {
 		return err
@@ -302,8 +294,7 @@ func validateQuality(version int, quality QualityConfig) error {
 		list []GateConfig
 	}{
 		{"quality.fast", quality.Fast.Commands},
-		{"quality.deep", quality.Deep.Commands},
-		{"quality.strict", quality.Strict.Commands},
+		{"quality.complete", quality.Complete.Commands},
 	} {
 		if err := validateGates(gates.name, gates.list); err != nil {
 			return err
@@ -390,8 +381,8 @@ func validateLanguage(language string, profile LanguageConfig) error {
 	if profile.Mode != "" && profile.Mode != "auto" && profile.Mode != "enabled" && profile.Mode != "disabled" {
 		return fmt.Errorf("language %q has invalid mode %q", language, profile.Mode)
 	}
-	if profile.Level != "" && profile.Level != "fast" && profile.Level != "deep" && profile.Level != "strict" {
-		return fmt.Errorf("language %q has invalid level %q", language, profile.Level)
+	if profile.Level != "" && !ValidLevel(profile.Level) {
+		return invalidLevelError(fmt.Sprintf("languages.%s.level", language), profile.Level)
 	}
 	for gate, override := range profile.Overrides {
 		if strings.TrimSpace(gate) == "" || len(override.Command) == 0 || strings.TrimSpace(override.Command[0]) == "" {
@@ -446,4 +437,16 @@ func validateTimeout(name, value string) error {
 		return fmt.Errorf("%s has invalid timeout %q", name, value)
 	}
 	return nil
+}
+
+// ValidLevel reports whether value names a quality level. Ouro has two levels.
+func ValidLevel(value string) bool {
+	return value == "fast" || value == "complete"
+}
+
+func invalidLevelError(name, value string) error {
+	if value == "deep" || value == "strict" {
+		return fmt.Errorf("%s %q was removed; use \"fast\" or \"complete\"", name, value)
+	}
+	return fmt.Errorf("%s has invalid value %q; use \"fast\" or \"complete\"", name, value)
 }

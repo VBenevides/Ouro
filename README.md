@@ -81,7 +81,7 @@ go run ./cmd/ouro doctor
 
 `ouro init` detects language components and external tools. It selects the `fast`
 quality profile by default, even when CodeQL or SonarQube is available. Use
-`ouro init --level fast|deep|strict` to choose explicitly. It enables
+`ouro init --level fast|complete` to choose explicitly. It enables
 CodeQL when `codeql` is installed and SonarQube when `SONAR_HOST_URL` and
 `SONAR_TOKEN` are available. Use `ouro init --force` to refresh an existing
 configuration after these inputs change. Quality configuration is stored in
@@ -100,14 +100,14 @@ Use an exact name from that list, including case; aliases are not supported:
 Repeat `--item` or separate exact names with commas to select multiple checks,
 for example `ouro quality --item codeql,go-lint`. Items must be enabled by the
 repository configuration and included in the selected execution stage; use
-`--stage deep` for CodeQL or SonarQube when needed.
+`--stage complete` for CodeQL or SonarQube when needed.
 Combine a named selection with `--plan` to inspect only selected items.
 A targeted pass applies only to those checks, not to the full quality profile.
 
-Before every quality execution (`fast`, `deep`, or `strict`), Ouro reports
+Before every quality execution (`fast` or `complete`), Ouro reports
 prerequisite readiness for all selected language-specific and configured checks.
 For missing executables, it instructs you to install the tool and run quality
-again. Deep and strict runs also make bounded, read-only Sonar endpoint and
+again. Complete runs also make bounded, read-only Sonar endpoint and
 authentication requests when Sonar is selected. Unavailable checks are skipped
 with diagnostic reasons while available checks continue;
 required unavailable checks still block a pass. JSON execution writes readiness
@@ -183,13 +183,15 @@ and [CodeQL command reference](https://docs.github.com/en/code-security/referenc
 
 ## Run quality
 
-`fast`, `deep`, and `strict` are cumulative profiles. Without `--stage`, Ouro
-uses `quality.profile` or `fast`:
+`fast` and `complete` are the two quality levels. The `complete` level includes
+the `fast` gates. Ouro rejects the removed `deep` and `strict` names with an
+error. Rename `deep` to `complete` and delete `strict` in `.ouro/config.yaml`.
+Without `--stage`, Ouro uses `quality.profile` or `fast`:
 
 ```sh
 go run ./cmd/ouro quality --root "$PWD" --json
 go run ./cmd/ouro quality --stage fast --json
-go run ./cmd/ouro quality --stage strict --run-id release-check --json
+go run ./cmd/ouro quality --stage complete --run-id release-check --json
 ```
 
 Every execution creates an immutable folder under `.ouro/runs/<run-id>-.../`.

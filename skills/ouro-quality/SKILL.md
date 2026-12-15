@@ -12,7 +12,7 @@ runs the deterministic quality gate and returns evidence.
 ## Available flows
 
 - **Initialize:** If configuration is absent, run `ouro init --root "$PWD"`.
-  Use `--level fast|deep|strict` only when a specific profile is requested.
+  Use `--level fast|complete` only when a specific profile is requested.
   Do not refresh existing configuration or change gate policy just to obtain a pass.
 - **Inspect readiness:** Run `ouro quality --root "$PWD" --plan --json`.
   Use `ouro doctor --root "$PWD" --json` for configuration and tool diagnostics.
@@ -102,8 +102,8 @@ stages, even if an executable is missing; it does not prove readiness or a pass.
 For a request to analyze or fix one item, select only that item:
 
 ```sh
-"${OURO_BIN:-ouro}" quality --root "$PWD" --stage deep --item sonar --json
-"${OURO_BIN:-ouro}" quality --root "$PWD" --stage deep --item codeql --json
+"${OURO_BIN:-ouro}" quality --root "$PWD" --stage complete --item sonar --json
+"${OURO_BIN:-ouro}" quality --root "$PWD" --stage complete --item codeql --json
 "${OURO_BIN:-ouro}" quality --root "$PWD" --item go-lint --json
 ```
 
@@ -111,7 +111,7 @@ Choose one command for the requested item, only if its name appears in the list.
 Do not run all three. `go-lint` runs golangci-lint; `sonar` runs SonarQube.
 The item must be enabled and applicable in the repository configuration
 established by `ouro init`, and included in the selected stage. Use
-`--stage deep` for CodeQL or SonarQube if the configured profile is `fast`.
+`--stage complete` for CodeQL or SonarQube if the configured profile is `fast`.
 Do not enable an unavailable item or change gate policy merely to obtain a pass.
 If selection is rejected, report the configuration/stage mismatch.
 
@@ -222,8 +222,8 @@ if [ -n "${OURO_BIN:-}" ]; then test -x "$OURO_BIN"; else command -v ouro; fi
 "${OURO_BIN:-ouro}" quality --root "$PWD" --json
 ```
 
-Without `--stage` or `quality.profile`, Ouro runs `fast`. Use `--stage fast`,
-`--stage deep`, or `--stage strict` when a specific profile is required. Use `--plan --json` to inspect readiness without running gates.
+Without `--stage` or `quality.profile`, Ouro runs `fast`. Use `--stage fast`
+or `--stage complete` when a specific profile is required. Use `--plan --json` to inspect readiness without running gates.
 
 Consume the JSON fields `status`, `run_path`, `result_path`, the aggregate
 `result`, and `summary`. Inspect the returned `run_path` for detailed gate

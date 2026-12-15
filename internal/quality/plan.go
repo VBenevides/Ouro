@@ -221,11 +221,6 @@ func applyInapplicableCandidate(planned *GatePlan, candidate languages.GateCandi
 		action := Action{Code: "add-test-suite", Message: fmt.Sprintf("Add or configure a %s test suite to include %s.", planned.Language, planned.Name)}
 		planned.NextSteps = append(planned.NextSteps, action)
 		state.addNextStep(action)
-	} else if strings.Contains(candidate.Reason, "Optional strict tool is not configured") {
-		state.addGap(CoverageGap{Code: "optional-tool-not-configured", Language: planned.Language, ComponentRoot: planned.ComponentRoot, Reason: fmt.Sprintf("Gate %s was omitted because its optional tool is not configured.", planned.Name)})
-		action := Action{Code: "configure-optional-tool", Message: fmt.Sprintf("Configure the optional tool for %s to include %s.", planned.Language, planned.Name)}
-		planned.NextSteps = append(planned.NextSteps, action)
-		state.addNextStep(action)
 	}
 }
 
@@ -274,7 +269,7 @@ func genericGatePlan(root, stage string, gate config.GateConfig, command []strin
 }
 
 func addAnalyzerGates(cfg config.Config, detections []languages.Detection, plan *Plan, state *plannerState) error {
-	if !state.stages["deep"] {
+	if !state.stages["complete"] {
 		return nil
 	}
 	if configuredCodeQL(cfg.Quality.CodeQL) {
@@ -313,10 +308,8 @@ func IncludedStages(profile string) ([]string, error) {
 	switch strings.ToLower(strings.TrimSpace(profile)) {
 	case "fast":
 		return []string{"fast"}, nil
-	case "deep":
-		return []string{"fast", "deep"}, nil
-	case "strict":
-		return []string{"fast", "deep", "strict"}, nil
+	case "complete":
+		return []string{"fast", "complete"}, nil
 	default:
 		return nil, fmt.Errorf("invalid quality profile %q", profile)
 	}
@@ -547,7 +540,7 @@ func (state *plannerState) probeReadiness(base, resolved string, result readines
 func (state *plannerState) addCodeQL(plan *Plan, cfg config.CodeQLConfig, detections []languages.Detection) error {
 	gate := GatePlan{
 		Name:              "codeql",
-		Stage:             "deep",
+		Stage:             "complete",
 		Category:          "security",
 		Applicability:     Applicable,
 		Readiness:         NotChecked,
@@ -620,7 +613,7 @@ func (state *plannerState) assessCodeQLLanguages(value string, detections []lang
 func (state *plannerState) addSonar(plan *Plan, cfg config.SonarConfig) error {
 	gate := GatePlan{
 		Name:              "sonar",
-		Stage:             "deep",
+		Stage:             "complete",
 		Category:          "quality",
 		Applicability:     Applicable,
 		Readiness:         Missing,
@@ -775,8 +768,7 @@ func configurationIdentity(cfg config.Config) (ConfigurationIdentity, error) {
 			"max_parallel_gates": cfg.Quality.MaxParallelGates,
 			"scratch_dir":        cfg.Quality.ScratchDir,
 			"fast":               sanitizedGateList(cfg.Quality.Fast),
-			"deep":               sanitizedGateList(cfg.Quality.Deep),
-			"strict":             sanitizedGateList(cfg.Quality.Strict),
+			"complete":           sanitizedGateList(cfg.Quality.Complete),
 			"codeql":             cfg.Quality.CodeQL,
 			"sonar": map[string]any{
 				"timeout":    cfg.Quality.Sonar.Timeout,
@@ -811,10 +803,8 @@ func genericGateList(cfg config.Config, stage string) config.GateList {
 	switch stage {
 	case "fast":
 		return cfg.Quality.Fast
-	case "deep":
-		return cfg.Quality.Deep
-	case "strict":
-		return cfg.Quality.Strict
+	case "complete":
+		return cfg.Quality.Complete
 	default:
 		return config.GateList{}
 	}

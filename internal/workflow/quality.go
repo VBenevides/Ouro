@@ -245,7 +245,7 @@ func qualityRunPersistenceError(options QualityOptions, qualityResult *QualityRe
 }
 
 func containsQualityStage(stage string) bool {
-	return stage == "fast" || stage == "deep" || stage == "strict"
+	return stage == "fast" || stage == "complete"
 }
 
 func qualityPlanConfig(root string, provided config.Config) config.Config {
@@ -321,10 +321,8 @@ func qualityGateList(cfg config.Config, level string) config.GateList {
 	switch level {
 	case "fast":
 		return cfg.Quality.Fast
-	case "deep":
-		return cfg.Quality.Deep
-	case "strict":
-		return cfg.Quality.Strict
+	case "complete":
+		return cfg.Quality.Complete
 	default:
 		return config.GateList{}
 	}
@@ -358,7 +356,7 @@ func configureQualityCoverage(options QualityOptions, detections []languages.Det
 func resolveCompletedQualityPlan(plan quality.Plan, results []gates.Result) (quality.Plan, error) {
 	sonarComplete := false
 	for _, result := range results {
-		if result.Name == "sonar" && result.Level == "deep" && result.Category == "quality" && result.Tool == "sonar" &&
+		if result.Name == "sonar" && result.Level == "complete" && result.Category == "quality" && result.Tool == "sonar" &&
 			result.Fresh && !result.Stale &&
 			(result.Status == gates.Pass || result.Status == gates.Fail && strings.HasPrefix(result.Detail, "Sonar quality gate:")) {
 			sonarComplete = true
@@ -479,7 +477,7 @@ func executeQualityStage(ctx context.Context, options QualityOptions, stage qual
 	if hasSuccessfulCoverage(stageResults, coveragePath) {
 		execution.coverageReady = true
 	}
-	if stage.level != "deep" {
+	if stage.level != "complete" {
 		return stageResults, nil
 	}
 	return stageResults, runDeepQuality(ctx, options, runner, coveragePath, execution)
@@ -530,8 +528,8 @@ func runDeepQuality(ctx context.Context, options QualityOptions, runner process.
 
 func runCodeQLQuality(ctx context.Context, options QualityOptions, runner process.Runner, execution *qualityExecution) error {
 	codeQLConfig := options.Config.Quality.CodeQL
-	if reason := execution.unavailable[readinessKey("codeql", ".", "deep")]; reason != "" {
-		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "codeql", Level: "deep", Category: "security", Required: codeQLConfig.Required, ComponentRoot: ".", Tool: "codeql"}, reason))
+	if reason := execution.unavailable[readinessKey("codeql", ".", "complete")]; reason != "" {
+		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "codeql", Level: "complete", Category: "security", Required: codeQLConfig.Required, ComponentRoot: ".", Tool: "codeql"}, reason))
 		return nil
 	}
 	codeQLConfig.SourceRoot = execution.mirror.Root
@@ -539,7 +537,7 @@ func runCodeQLQuality(ctx context.Context, options QualityOptions, runner proces
 	outcome, runErr := gates.RunCodeQL(ctx, options.Root, codeQLConfig, runner, qualityDeclaredOutputs(execution.plan)...)
 	if runErr != nil {
 		if outcome.Result.Name == "" {
-			outcome.Result = qualityErrorResult("codeql", "deep", "security", options.Config.Quality.CodeQL.Required, runErr)
+			outcome.Result = qualityErrorResult("codeql", "complete", "security", options.Config.Quality.CodeQL.Required, runErr)
 		}
 		execution.results = append(execution.results, outcome.Result)
 		return runErr
@@ -551,8 +549,8 @@ func runCodeQLQuality(ctx context.Context, options QualityOptions, runner proces
 
 func runSonarQuality(ctx context.Context, options QualityOptions, runner process.Runner, coveragePath string, execution *qualityExecution) error {
 	sonarConfig := options.Config.Quality.Sonar
-	if reason := execution.unavailable[readinessKey("sonar", ".", "deep")]; reason != "" {
-		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "sonar", Level: "deep", Category: "quality", Required: sonarConfig.Required, ComponentRoot: ".", Tool: "sonar"}, reason))
+	if reason := execution.unavailable[readinessKey("sonar", ".", "complete")]; reason != "" {
+		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "sonar", Level: "complete", Category: "quality", Required: sonarConfig.Required, ComponentRoot: ".", Tool: "sonar"}, reason))
 		return nil
 	}
 	if execution.coverageReady {
@@ -564,7 +562,7 @@ func runSonarQuality(ctx context.Context, options QualityOptions, runner process
 	outcome, runErr := gates.RunSonar(ctx, options.Root, sonarConfig, runner, nil, qualityDeclaredOutputs(execution.plan)...)
 	if runErr != nil {
 		if outcome.Result.Name == "" {
-			outcome.Result = qualityErrorResult("sonar", "deep", "quality", options.Config.Quality.Sonar.Required, runErr)
+			outcome.Result = qualityErrorResult("sonar", "complete", "quality", options.Config.Quality.Sonar.Required, runErr)
 		}
 		execution.results = append(execution.results, outcome.Result)
 		return runErr
@@ -868,10 +866,8 @@ func qualityStageLevels(stage string) []string {
 	switch stage {
 	case "fast":
 		return []string{"fast"}
-	case "deep":
-		return []string{"fast", "deep"}
-	case "strict":
-		return []string{"fast", "deep", "strict"}
+	case "complete":
+		return []string{"fast", "complete"}
 	default:
 		return nil
 	}

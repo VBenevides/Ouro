@@ -53,9 +53,9 @@ func TestCompletedSonarRunResolvesPreflightCoverageGap(t *testing.T) {
 		SchemaVersion: quality.PlanSchemaVersion,
 		Project:       quality.ProjectIdentity{ID: quality.IdentityHash([]byte("project"))},
 		Configuration: quality.ConfigurationIdentity{SchemaVersion: config.QualitySchemaVersion, PolicyMode: config.PolicyNewDefaults, ID: quality.IdentityHash([]byte("config"))},
-		Profile:       quality.ProfileIdentity{Name: "deep", Version: "1", IncludedStages: []string{"fast", "deep"}},
+		Profile:       quality.ProfileIdentity{Name: "complete", Version: "1", IncludedStages: []string{"fast", "complete"}},
 		Gates: []quality.GatePlan{{
-			ID: quality.IdentityHash([]byte("sonar-gate")), Name: "sonar", Stage: "deep", Category: "quality",
+			ID: quality.IdentityHash([]byte("sonar-gate")), Name: "sonar", Stage: "complete", Category: "quality",
 			Applicability: quality.Applicable, Readiness: quality.Ready, Reason: "configured", Required: false,
 			RequirementSource: quality.RequirementAnalyzerConfig, CommandDisplay: "sonar-scanner", Tool: quality.ToolIdentity{Name: "Sonar Scanner"},
 			EnvironmentNames: []string{}, SideEffects: quality.SideEffects{DeclaredOutputs: []string{}}, NextSteps: []quality.Action{},
@@ -67,14 +67,14 @@ func TestCompletedSonarRunResolvesPreflightCoverageGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := resolveCompletedQualityPlan(sealed, []gates.Result{{Name: "sonar", Level: "deep", Category: "quality", Tool: "sonar", Status: gates.Pass, Fresh: true}})
+	resolved, err := resolveCompletedQualityPlan(sealed, []gates.Result{{Name: "sonar", Level: "complete", Category: "quality", Tool: "sonar", Status: gates.Pass, Fresh: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if quality.PlanIncomplete(resolved) || len(resolved.CoverageGaps) != 0 || len(resolved.NextSteps) != 0 {
 		t.Fatalf("completed Sonar plan remained incomplete: %+v", resolved)
 	}
-	failed, err := resolveCompletedQualityPlan(sealed, []gates.Result{{Name: "sonar", Level: "deep", Category: "quality", Tool: "sonar", Status: gates.Fail, Detail: "Sonar quality gate: ERROR", Fresh: true}})
+	failed, err := resolveCompletedQualityPlan(sealed, []gates.Result{{Name: "sonar", Level: "complete", Category: "quality", Tool: "sonar", Status: gates.Fail, Detail: "Sonar quality gate: ERROR", Fresh: true}})
 	if err != nil || quality.PlanIncomplete(failed) {
 		t.Fatalf("completed failing Sonar plan remained incomplete: %+v, err=%v", failed, err)
 	}
