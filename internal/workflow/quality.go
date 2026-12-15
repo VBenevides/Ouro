@@ -454,11 +454,22 @@ func qualityGateLogDir(options QualityOptions) string {
 	return filepath.Join(options.Root, ".ouro", "runs", options.RunID, "artifacts", "gate-output")
 }
 
+// stageSnapshot hashes project inputs once per gate batch. Gates execute in the
+// mirror, so root stays stable while a batch runs. An empty value makes each
+// gate report its own snapshot failure.
+func stageSnapshot(options QualityOptions, plan quality.Plan) string {
+	snapshot, err := ouroGit.SnapshotQualityInputs(options.Root, qualityDeclaredOutputs(plan)...)
+	if err != nil {
+		return ""
+	}
+	return snapshot.Hash
+}
+
 func executeFormattingStages(ctx context.Context, options QualityOptions, stages []qualityStageGates, runner process.ProgressRunner, plan quality.Plan, execution *qualityExecution) {
 	for index := range stages {
 		formatting, checks := splitFormattingGates(stages[index].selected, options.AutoFormat)
 		stages[index].selected = checks
-		execution.results = append(execution.results, gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options)}.Run(ctx, options.Root, formatting, false, qualityDeclaredOutputs(plan)...)...)
+		execution.results = append(execution.results, gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options), ProjectSnapshot: stageSnapshot(options, plan)}.Run(ctx, options.Root, formatting, false, qualityDeclaredOutputs(plan)...)...)
 		if err := execution.mirror.Sync(ctx); err != nil {
 			execution.results = append(execution.results, qualityErrorResult("quality-input-sync", "fast", "system", true, err))
 		}
@@ -470,7 +481,7 @@ func executeQualityStage(ctx context.Context, options QualityOptions, stage qual
 	if options.Config.Quality.MaxParallelGates != nil {
 		limit = *options.Config.Quality.MaxParallelGates
 	}
-	stageResults := gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options), MaxParallel: limit}.Run(ctx, options.Root, stage.selected, stage.generic.Parallel, qualityDeclaredOutputs(plan)...)
+	stageResults := gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options), MaxParallel: limit, ProjectSnapshot: stageSnapshot(options, plan)}.Run(ctx, options.Root, stage.selected, stage.generic.Parallel, qualityDeclaredOutputs(plan)...)
 	if err := execution.mirror.Sync(ctx); err != nil {
 		stageResults = append(stageResults, qualityErrorResult("quality-input-sync", stage.level, "system", true, err))
 	}

@@ -87,7 +87,11 @@ type Executor struct {
 	LogDir string
 	// MaxParallel bounds active gates. Zero keeps legacy concurrency except for Rust.
 	MaxParallel int
-	advisory    *advisoryState
+	// ProjectSnapshot reuses one project input hash for every gate in this Run.
+	// Set it only when root cannot change for the duration of the call, because
+	// a stale value marks results fresh against the wrong inputs.
+	ProjectSnapshot string
+	advisory        *advisoryState
 }
 
 func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel bool, declaredOutputs ...string) []Result {
@@ -153,10 +157,13 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 		gate.Command = append([]string(nil), gate.Command...)
 		gate.Command[0] = local
 	}
-	projectSnapshot, err := snapshotHash(root, declaredOutputs...)
-	if err != nil {
-		result.Status, result.Detail = Error, "quality input snapshot failed: "+err.Error()
-		return finish()
+	projectSnapshot := e.ProjectSnapshot
+	if projectSnapshot == "" {
+		projectSnapshot, err = snapshotHash(root, declaredOutputs...)
+		if err != nil {
+			result.Status, result.Detail = Error, "quality input snapshot failed: "+err.Error()
+			return finish()
+		}
 	}
 	result.ProjectSnapshot = projectSnapshot
 	result.InputHash, err = EffectiveInputHash(root, gate, result.ProjectSnapshot)
