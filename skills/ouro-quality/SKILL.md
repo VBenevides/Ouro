@@ -17,6 +17,9 @@ runs the deterministic quality gate and returns evidence.
 - **Inspect readiness:** Run `ouro quality --root "$PWD" --plan --json`.
   Use `ouro doctor --root "$PWD" --json` for configuration and tool diagnostics.
   Neither command proves that project gates pass.
+- **Languages:** Ouro supports Go, Rust, Python, JavaScript, TypeScript, C, C++,
+  C#, and Java. A gate is skipped, not failed, when the project does not
+  configure its tool. `ouro quality --plan` shows each skip and its reason.
 - **Assess:** Run quality, inspect that run's artifacts, and report the result.
   An assessment request alone does not authorize source changes or commits.
 - **Remediate and reverify:** When asked to fix failures, validate findings against

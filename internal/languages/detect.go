@@ -128,8 +128,8 @@ func manifestLanguages(name string) []string {
 		return []string{"ruby"}
 	case strings.HasSuffix(name, ".csproj") || strings.HasSuffix(name, ".sln"):
 		return []string{"csharp"}
-	case name == "cmakelists.txt":
-		return []string{"cpp"}
+	case name == "cmakelists.txt" || name == "meson.build":
+		return []string{cLanguage, cppLanguage}
 	default:
 		return nil
 	}
@@ -141,7 +141,7 @@ func manifestFile(name string) bool {
 
 func supportedLanguage(language string) bool {
 	switch language {
-	case "go", "rust", "python", "javascript", "typescript":
+	case "go", "rust", "python", "javascript", "typescript", javaLanguage, csharpLanguage, cLanguage, cppLanguage:
 		return true
 	default:
 		return false
@@ -162,6 +162,12 @@ func testSource(file fileRecord, language string) bool {
 		return strings.Contains(path, "/__tests__/") || ext != "" && (strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".spec"))
 	case "rust":
 		return strings.HasSuffix(name, "_test.rs") || strings.Contains(path, "/tests/")
+	case javaLanguage:
+		return ext == ".java" && javaTestSource(file)
+	case csharpLanguage:
+		return ext == ".cs" && csharpTestSource(file)
+	case cLanguage, cppLanguage:
+		return nativeSourceExt(ext) && nativeTestSource(file)
 	default:
 		return false
 	}
@@ -217,13 +223,15 @@ func manifestRoots(files []fileRecord) map[string][]string {
 
 func collectEvidence(files []fileRecord, roots map[string][]string) map[string]map[string]*evidenceSet {
 	sets := map[string]map[string]*evidenceSet{}
+	cppDirs := cppComponents(files, roots)
 	for _, file := range files {
-		addSourceEvidence(file, roots, sets)
+		addSourceEvidence(file, roots, sets, cppDirs)
 		addPythonToolEvidence(file, roots, sets)
 		addWebToolEvidence(file, roots, sets)
 		addRustToolEvidence(file, roots, sets)
 		addTestEvidence(file, roots, sets)
 	}
+	addBuildToolEvidence(files, roots, sets)
 	return sets
 }
 
@@ -240,12 +248,15 @@ func addEvidence(sets map[string]map[string]*evidenceSet, language, component, k
 	return set
 }
 
-func addSourceEvidence(file fileRecord, roots map[string][]string, sets map[string]map[string]*evidenceSet) {
+func addSourceEvidence(file fileRecord, roots map[string][]string, sets map[string]map[string]*evidenceSet, cppDirs map[string]bool) {
 	name := strings.ToLower(file.Name)
 	ext := strings.ToLower(filepath.Ext(name))
 	language, detail, ok := sourceLanguage(name, ext)
 	if !ok {
 		return
+	}
+	if ext == ".h" && cppDirs[componentFor(file.Root, cppLanguage, roots)] {
+		language, detail = cppLanguage, "C++ source or header"
 	}
 	component := componentFor(file.Root, language, roots)
 	kind := evidenceKind(name, ext)
@@ -270,15 +281,17 @@ func sourceLanguage(name, ext string) (string, string, bool) {
 	case name == tsConfigName || ext == ".ts" || ext == ".tsx":
 		return "typescript", "TypeScript source or configuration", true
 	case name == "pom.xml" || name == "build.gradle" || ext == ".java":
-		return "java", "Java source or build manifest (unsupported profile)", true
+		return javaLanguage, "Java source or build manifest", true
 	case ext == ".kt" || (ext == ".kts" && !strings.HasSuffix(name, ".gradle.kts")):
 		return "kotlin", "Kotlin source (unsupported profile)", true
 	case name == "gemfile" || ext == ".rb":
 		return "ruby", "Ruby source or manifest (unsupported profile)", true
 	case strings.HasSuffix(name, ".csproj") || strings.HasSuffix(name, ".sln") || ext == ".cs":
-		return "csharp", "C# source or project (unsupported profile)", true
-	case name == "cmakelists.txt" || ext == ".c" || ext == ".h" || ext == ".cc" || ext == ".cpp" || ext == ".cxx" || ext == ".hpp" || ext == ".hxx":
-		return "cpp", "C/C++ source or build manifest (unsupported profile)", true
+		return csharpLanguage, "C# source or project", true
+	case ext == ".c" || ext == ".h":
+		return cLanguage, "C source or header", true
+	case cppSourceExt(ext):
+		return cppLanguage, "C++ source or header", true
 	default:
 		return "", "", false
 	}
@@ -485,7 +498,7 @@ func resolveDetection(root string, cfg config.Config, detection Detection) ([]Ga
 		level = "fast"
 	}
 	result := make([]GateCandidate, 0)
-	for _, gate := range profile(detection, "complete") {
+	for _, gate := range profile(root, detection, "complete") {
 		candidate, err := resolveGateCandidate(root, cfg, detection, policy, mode, level, gate)
 		if err != nil {
 			return nil, err
@@ -514,9 +527,12 @@ func resolveGateCandidate(root string, cfg config.Config, detection Detection, p
 	case gate.Category == "testing" && !hasTestEvidence(detection):
 		candidate.Applicable = false
 		candidate.Reason = "No test suite source or test-runner configuration was detected."
-	case !mutationToolConfigured(detection, policy, gate):
-		candidate.Applicable = false
-		candidate.Reason = "Optional mutation tool is not configured for this component."
+	}
+	if candidate.Applicable {
+		if configured, reason := toolConfigured(detection, policy, gate); !configured {
+			candidate.Applicable = false
+			candidate.Reason = reason
+		}
 	}
 	candidate.Reason = strings.TrimSpace(candidate.Reason + " " + requirementReason(candidate.Gate.Required, source))
 	return candidate, nil
@@ -569,23 +585,18 @@ func hasTestEvidence(detection Detection) bool {
 	return false
 }
 
-func mutationToolConfigured(detection Detection, policy config.LanguageConfig, gate gates.Gate) bool {
-	tool := ""
-	switch gate.Name {
-	case "python-mutation":
-		tool = "mutmut"
-	case "rust-mutation":
-		tool = "cargo-mutants"
-	case "javascript-mutation", "typescript-mutation":
-		tool = "stryker"
-	default:
-		return true
+func toolConfigured(detection Detection, policy config.LanguageConfig, gate gates.Gate) (bool, string) {
+	marker, ok := toolMarkers[gate.Name]
+	if !ok {
+		return true, ""
 	}
-	if contains(detection.Tools, tool) {
-		return true
+	if override, ok := policy.Overrides[gate.Name]; ok && len(override.Command) > 0 {
+		return true, ""
 	}
-	override, ok := policy.Overrides[gate.Name]
-	return ok && len(override.Command) > 0
+	if marker.tool == "build-tool" {
+		return hasTool(detection.Tools, mavenTool) || hasTool(detection.Tools, gradleTool), marker.reason
+	}
+	return hasTool(detection.Tools, marker.tool), marker.reason
 }
 
 func applyGatePolicy(root string, policy config.LanguageConfig, detection Detection, gate *gates.Gate) error {
@@ -618,7 +629,7 @@ func applyGatePolicy(root string, policy config.LanguageConfig, detection Detect
 	return nil
 }
 
-func profile(d Detection, level string) []gates.Gate {
+func profile(root string, d Detection, level string) []gates.Gate {
 	switch d.Language {
 	case "go":
 		return goProfile(d, level)
@@ -628,6 +639,12 @@ func profile(d Detection, level string) []gates.Gate {
 		return rustProfile(d, level)
 	case "javascript", "typescript":
 		return webProfile(d, level)
+	case javaLanguage:
+		return javaProfile(d, level)
+	case csharpLanguage:
+		return csharpProfile(d, level)
+	case cLanguage, cppLanguage:
+		return nativeProfile(root, d, level)
 	}
 	return nil
 }

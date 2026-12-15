@@ -163,16 +163,10 @@ func assertUnsupportedDetection(t *testing.T, detection Detection) {
 func TestDetectReportsUnsupportedProfilesWithoutComposingGates(t *testing.T) {
 	root := t.TempDir()
 	writeLanguageFixture(t, root, map[string]string{
-		"pom.xml":               "<project/>",
-		"src/App.java":          "class App {}",
-		"Gemfile":               "source 'https://rubygems.org'",
-		"lib/app.rb":            "puts 'app'",
-		"build.gradle.kts":      "plugins {}",
-		"kotlin/Main.kt":        "fun main() {}",
-		"solution/Ouro.sln":     "Microsoft Visual Studio Solution File",
-		"solution/Program.cs":   "class Program {}",
-		"native/CMakeLists.txt": "project(native)",
-		"native/main.cpp":       "int main() {}",
+		"Gemfile":          "source 'https://rubygems.org'",
+		"lib/app.rb":       "puts 'app'",
+		"build.gradle.kts": "plugins {}",
+		"kotlin/Main.kt":   "fun main() {}",
 	})
 	detections, err := Detect(root)
 	if err != nil {
@@ -183,7 +177,7 @@ func TestDetectReportsUnsupportedProfilesWithoutComposingGates(t *testing.T) {
 		assertUnsupportedDetection(t, detection)
 		found[detection.Language] = true
 	}
-	for _, language := range []string{"java", "kotlin", "ruby", "csharp", "cpp"} {
+	for _, language := range []string{"kotlin", "ruby"} {
 		if !found[language] {
 			t.Fatalf("unsupported language %q not reported: %+v", language, detections)
 		}
@@ -430,7 +424,7 @@ func TestLanguageGateTimeoutOverridesWithoutReplacingCommand(t *testing.T) {
 	cfg := config.Default(root)
 	cfg.Quality.Timeouts = config.QualityTimeouts{Fast: "2s", Complete: "3s"}
 	detection := Detection{Language: "go", Root: root, Supported: true}
-	original := profile(detection, "complete")
+	original := profile(t.TempDir(), detection, "complete")
 	cfg.Languages = map[string]config.LanguageConfig{
 		"go": {Level: "complete", Gates: map[string]config.GatePolicy{"go-test": {Timeout: "250ms"}}},
 	}

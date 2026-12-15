@@ -445,17 +445,17 @@ func TestInitWritesDetectedFastLanguageProfile(t *testing.T) {
 
 func TestInitLabelsUnsupportedLanguageComponents(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "pom.xml"), []byte("<project/>"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Gemfile"), []byte("source 'https://rubygems.org'"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Main.java"), []byte("class Main {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.rb"), []byte("puts 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
 	if code := Run([]string{"init", "--root", dir}, &out, &errOut); code != 0 {
 		t.Fatalf("init failed: %d: %s", code, errOut.String())
 	}
-	if !strings.Contains(out.String(), "Detected language components: java (unsupported)") {
+	if !strings.Contains(out.String(), "Detected language components: ruby (unsupported)") {
 		t.Fatalf("init did not identify unsupported component: %s", out.String())
 	}
 }

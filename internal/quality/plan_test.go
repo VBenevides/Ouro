@@ -170,9 +170,9 @@ func TestBuildPlanDoesNotBootstrapCorepackPackageManagers(t *testing.T) {
 func TestBuildPlanShowsUnsupportedCoverageAndNeverRunsConfiguredScripts(t *testing.T) {
 	root := t.TempDir()
 	writePlanFixture(t, root, map[string]string{
-		"pom.xml":      "<project/>",
-		"src/App.java": "class App {}",
-		"custom.sh":    "#!/bin/sh\nprintf should-not-run > marker\n",
+		"Gemfile":    "source 'https://rubygems.org'",
+		"lib/app.rb": "puts 'app'",
+		"custom.sh":  "#!/bin/sh\nprintf should-not-run > marker\n",
 	})
 	cfg := config.Default(root)
 	cfg.Quality.Fast.Commands = []config.GateConfig{{Name: "custom", Command: []string{"./custom.sh"}, Category: "custom"}}
@@ -189,12 +189,12 @@ func TestBuildPlanShowsUnsupportedCoverageAndNeverRunsConfiguredScripts(t *testi
 	}
 	var java bool
 	for _, component := range plan.Components {
-		if component.Language == "java" {
+		if component.Language == "ruby" {
 			java = !component.Supported
 		}
 	}
 	if !java {
-		t.Fatalf("unsupported Java component not reported: %+v", plan.Components)
+		t.Fatalf("unsupported Ruby component not reported: %+v", plan.Components)
 	}
 	if !containsGap(plan, "unsupported-language") || !PlanIncomplete(plan) {
 		t.Fatalf("unsupported coverage implied complete readiness: %+v", plan.CoverageGaps)

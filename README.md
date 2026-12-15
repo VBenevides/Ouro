@@ -87,6 +87,17 @@ CodeQL when `codeql` is installed and SonarQube when `SONAR_HOST_URL` and
 configuration after these inputs change. Quality configuration is stored in
 `.ouro/config.yaml`.
 
+Ouro supports Go, Rust, Python, JavaScript, TypeScript, C, C++, C#, and Java.
+It adds gates only for languages it finds in the project. Ouro also skips a
+gate when the project does not configure the tool that the gate needs.
+
+| Language | Detected from | Notes |
+| --- | --- | --- |
+| C | `.c` and `.h` files, `CMakeLists.txt` | `clang-tidy` runs only when `compile_commands.json` exists. `clang-format` runs only when `.clang-format` exists. |
+| C++ | `.cc`, `.cpp`, `.cxx`, `.hpp` files, `CMakeLists.txt` | A `.h` file counts as C++ when the same component has C++ sources. Tests run through a CMake workflow preset. |
+| C# | `.cs`, `.csproj`, `.sln` | Ouro targets the single solution or project in the folder. Two solutions in one folder skip the gates. |
+| Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
+
 `ouro quality --plan` reports discovered components, selected checks,
 requirements, executable readiness, omissions, and unsupported languages. It
 does not run project gates or contact external services. A zero exit means local
