@@ -200,3 +200,15 @@ func TestStructuredFindingsHandleMovementDuplicatesAndLargeText(t *testing.T) {
 		t.Fatalf("reopened finding = %+v, deltas = %+v", current, deltas)
 	}
 }
+
+func TestFindingDeltasIgnoreLegacyDeepPlanOfPreviousRun(t *testing.T) {
+	persisting := findings.Finding{ID: "rule-1", Source: "lint", Severity: "warning", Category: "style", Description: "use a named value", Location: "main.go:4"}
+	previous := quality.RunResult{
+		Plan:     quality.Plan{Profile: quality.ProfileIdentity{Name: "deep", Version: "1", IncludedStages: []string{"fast", "deep"}}},
+		Findings: []quality.Finding{structuredFinding("old-run", persisting)},
+	}
+	_, deltas := structuredFindingsResult("new-run", []findings.Finding{persisting}, previous, true, quality.StatusPass, map[string]bool{"lint": true})
+	if deltas.Persisting != 1 || deltas.New != 0 || deltas.Resolved != 0 {
+		t.Fatalf("a previous run with the legacy deep level broke finding deltas: %+v", deltas)
+	}
+}
