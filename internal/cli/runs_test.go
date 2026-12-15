@@ -40,11 +40,11 @@ func TestRunsGroupRejectsInvalidOptionsAndUnknownSubcommand(t *testing.T) {
 func TestRunsGroupDryRunListsMovesWithoutChangingFiles(t *testing.T) {
 	root := runsRoot(t, 4)
 	var out, errOut bytes.Buffer
-	// Directories without completion markers are active, so nothing is movable.
+	// Older directories are movable even without completion markers.
 	if code := Run([]string{"runs", "group", "--root", root, "--size", "2", "--keep", "1", "--dry-run"}, &out, &errOut); code != 0 {
 		t.Fatalf("exit code %d: %s", code, errOut.String())
 	}
-	if !strings.Contains(out.String(), "skip runs-001_002: run 001-quality is not complete") {
+	if !strings.Contains(out.String(), "would move .ouro/runs/001-quality -> .ouro/runs/runs-001_002/001-quality") {
 		t.Fatalf("output: %s", out.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, ".ouro/runs/001-quality")); err != nil {

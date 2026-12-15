@@ -84,26 +84,47 @@ func TestGroupRunsEmptySingleAndPartialHistoryMoveNothing(t *testing.T) {
 	}
 }
 
-func TestGroupRunsSkipsGroupWithActiveOrNewestMember(t *testing.T) {
+func TestGroupRunsMovesIncompleteDirectoriesAndPreservesContents(t *testing.T) {
 	root := t.TempDir()
-	groupFixture(t, root, sequence(1, 12), 3)
+	groupFixture(t, root, sequence(1, 12), 3, 11, 12)
+	original := filepath.Join(root, ".ouro/runs/003-quality")
+	files := map[string][]byte{}
+	for _, name := range []string{".reserved", "started.json", "artifacts/coverage.out"} {
+		data, err := os.ReadFile(filepath.Join(original, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = data
+	}
 	plan, err := GroupRuns(root, RunGroupOptions{Size: 5, Keep: 2})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || plan.Moved != 10 {
+		t.Fatalf("plan %+v, error %v", plan, err)
 	}
-	if plan.Moved != 5 {
-		t.Fatalf("only the second group should move: %+v", plan)
+	moved := filepath.Join(root, ".ouro/runs/runs-001_005/003-quality")
+	for name, want := range files {
+		got, err := os.ReadFile(filepath.Join(moved, name))
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("file %s changed: %v", name, err)
+		}
 	}
-	if len(plan.Skipped) == 0 || !strings.Contains(plan.Skipped[0], "003-quality is not complete") {
-		t.Fatalf("active member was not reported: %v", plan.Skipped)
+	if _, err := os.Stat(original); !os.IsNotExist(err) {
+		t.Fatalf("original directory still exists: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".ouro/runs/003-quality")); err != nil {
-		t.Fatalf("active run moved: %v", err)
+	complete, err := IsRunComplete(root, "003-quality")
+	if err != nil || complete {
+		t.Fatalf("moved run must remain incomplete: %t, %v", complete, err)
 	}
-	// Keep covers a member of the group, so the group stays whole.
-	root = t.TempDir()
+	for _, id := range []string{"011-quality", "012-quality"} {
+		if _, err := os.Stat(filepath.Join(root, ".ouro/runs", id, "started.json")); err != nil {
+			t.Fatalf("newest incomplete run moved: %v", err)
+		}
+	}
+}
+
+func TestGroupRunsSkipsGroupWithNewestMember(t *testing.T) {
+	root := t.TempDir()
 	groupFixture(t, root, sequence(1, 10))
-	plan, err = GroupRuns(root, RunGroupOptions{Size: 5, Keep: 2})
+	plan, err := GroupRuns(root, RunGroupOptions{Size: 5, Keep: 2})
 	if err != nil || plan.Moved != 5 {
 		t.Fatalf("plan %+v, error %v", plan, err)
 	}

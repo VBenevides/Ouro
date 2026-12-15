@@ -1,6 +1,6 @@
 ---
 name: ouro-quality
-description: Run and remediate the Ouro quality gate in the current agent session.
+description: Run and remediate the Ouro quality gate, and group older run directories with ouro runs group.
 disable-model-invocation: true
 ---
 
@@ -27,6 +27,8 @@ runs the deterministic quality gate and returns evidence.
   inspect `ouro help COMMAND` for arguments. Provisioning and destructive or
   service-lifecycle actions still require the host's permissions. Do not report
   unavailable analyzers as passed. After repair, run quality again.
+- **Group older runs:** When artifact moves are authorized, use `ouro runs group`.
+  Preview the moves with `--dry-run`. Preserve the newest runs with `--keep`.
 
 `PASS_WITH_WARNINGS` does not count as a pass, even though Ouro exits zero.
 Only `PASS`, together with inspection of the per-gate results, satisfies a
@@ -176,6 +178,39 @@ Do not redirect or pipe command output to `.ouro/<name>.json` or `.ouro/<name>.l
 If no run exists yet, keep command output in the session until the CLI returns
 a run path. If a command fails, report its exit status and the diagnostic path.
 Do not hide a failure with an output pipeline.
+
+## Group older runs
+
+When the user authorizes run grouping, use the following procedure.
+Do not group runs automatically after a quality execution.
+
+1. Preview the moves:
+
+   ```sh
+   "${OURO_BIN:-ouro}" runs group --root "$PWD" --dry-run
+   ```
+
+2. Inspect the proposed moves and skipped groups.
+3. Apply the authorized moves:
+
+   ```sh
+   "${OURO_BIN:-ouro}" runs group --root "$PWD"
+   ```
+
+The defaults are `--size 10` and `--keep 2`.
+Groups use folders such as `.ouro/runs/runs-001_010/`.
+Every run number in a group must exist.
+A group containing one of the newest `--keep` runs stays at the root.
+Older run directories move intact, even without completion markers.
+Incomplete runs remain incomplete. Grouping does not establish a quality result.
+Duplicate run numbers and occupied destinations stop unsafe moves.
+Use `--size N` or `--keep N` in both commands when different limits are requested.
+
+Do not group runs while quality executions are active.
+Do not run multiple grouping commands concurrently.
+After grouping, inspect the group folders for moved artifacts instead of assuming their previous paths still exist.
+Stored paths in `result.json` remain unchanged.
+Ouro includes grouped runs in history, baseline selection, artifact retention, and run numbering.
 
 ## Run and consume quality
 

@@ -1,6 +1,6 @@
 # Ouro
 
-Release version: **0.1.4**. `VERSION` is embedded in the executable at build time.
+Release version: **0.1.5**. `VERSION` is embedded in the executable at build time.
 
 Ouro is a deterministic quality-gate runner for an existing Git repository. It
 runs configured checks, stores immutable per-run evidence, and returns a
@@ -205,12 +205,58 @@ Artifact writers use these locations:
 - Scanner integrations keep shared state under `.ouro/quality/`.
 - Agent shell commands control their own redirections. CLI storage rules cannot constrain those commands.
 
+### Execution resources and caches
+
+Configure resource limits in `.ouro/config.yaml`:
+
+```yaml
+quality:
+  max_parallel_gates: 2
+  scratch_dir: /path/to/existing/scratch
+```
+
+`quality.max_parallel_gates` must be a positive integer when set.
+It limits parallel stages and does not make sequential stages parallel.
+Without this setting, stages with Rust gates run one gate at a time.
+Other parallel stages keep their existing concurrency.
+
+`quality.scratch_dir` selects the parent directory for isolated input mirrors.
+The directory must exist and be writable. Relative paths resolve from the project root.
+If omitted, Ouro uses the operating system temporary directory.
+A creation failure stops preparation instead of falling back to another directory.
+At quality start, Ouro recovers abandoned mirrors only when their recorded owner process is proven ended.
+Recovery checks the selected scratch directory and reports bytes freed.
+Platforms without an owner-liveness check preserve owned mirrors.
+
+Cargo gates reuse `.ouro/quality/target` in the source project rather than a temporary mirror target.
+An explicit gate `CARGO_TARGET_DIR` must be absolute.
+Caller Cargo environment variables are not forwarded into gates. Explicit gate environment settings remain effective.
+Mirror copies preserve file modification times for build-cache reuse.
+
+Managed `cargo audit` gates share `.ouro/quality/advisory-db`.
+Ouro fetches the database once before the audits, then runs them with `--no-fetch`.
+An explicit `--db` remains under user control.
+An explicit `--no-fetch` requires an existing shared database.
+
+Cold and warm builds use the same configured gate timeout.
+Use `quality.timeouts` or the gate's `timeout` to adjust the limit.
+Timeout diagnostics identify the gate, command, and configured limit.
+
+### Coverage availability
+
+Sonar reports record `coverage_input` as `configured` or `not_configured`.
+Without a configured report, coverage displays as `Not measured`, even if Sonar returns zero.
+A configured report with a zero measure still displays measured zero.
+If Sonar returns no coverage measure for a configured report, Ouro warns that the import is unverified.
+These availability statements do not change the server's quality-gate decision.
+
 ### Group old runs
 
 Run `ouro runs group [--root PATH] [--size 10] [--keep 2] [--dry-run]` to move
-completed runs into folders such as `.ouro/runs/runs-001_010/`.
+older runs into folders such as `.ouro/runs/runs-001_010/`.
 
-- A group moves only when every run number in its window exists and every run is complete.
+- A group moves when every run number in its window exists, regardless of completion state.
+- Ouro moves each directory intact. Incomplete runs remain incomplete after the move.
 - The newest `--keep` runs stay at the root of `.ouro/runs`. A group with one of them stays whole.
 - Duplicate run numbers and occupied destinations stop the command before any move.
 - `--dry-run` lists the moves and changes nothing. A repeated call moves nothing more.
@@ -219,12 +265,25 @@ completed runs into folders such as `.ouro/runs/runs-001_010/`.
 - An interrupted command leaves every run readable. Run it again to finish.
 - Group folder names use at least three digits and grow with the run number, for example `runs-0991_1000`.
 
+Preview grouping before applying it:
+
+```sh
+ouro runs group --root "$PWD" --dry-run
+ouro runs group --root "$PWD"
+```
+
+Do not group runs while quality executions are active.
+Do not run multiple grouping commands concurrently.
+After grouping, inspect moved artifacts inside their group folders instead of assuming old paths still exist.
+
 Loose files from earlier sessions do not identify their writer. Check command
 history before assigning ownership or moving files.
 
 `PASS` and `PASS_WITH_WARNINGS` exit 0. `FAIL`, `BLOCKED`, `NOT_CONFIGURED`,
 `STALE`, `ERROR`, and `CANCELLED` exit 1. Advisory failures remain visible as
 warnings and are not clean passes.
+A required planned gate that does not run produces `BLOCKED`.
+An omitted advisory gate produces `PASS_WITH_WARNINGS`. Reports include omission reasons.
 
 ### Configured paths
 

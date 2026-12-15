@@ -19,7 +19,7 @@ var runGroupNamePattern = regexp.MustCompile(`^runs-([0-9]+)_([0-9]+)$`)
 // renameRun moves one run directory. Tests replace it to inject failures.
 var renameRun = os.Rename
 
-// RunGroupOptions selects which completed runs move into group folders.
+// RunGroupOptions selects which older runs move into group folders.
 type RunGroupOptions struct {
 	Size   int
 	Keep   int
@@ -210,8 +210,8 @@ type groupedRunLocation struct {
 	group string // empty for a run at the root of .ouro/runs
 }
 
-// GroupRuns moves complete runs into runs-NNN_MMM folders. A group moves only when
-// every number in its window exists, every member is complete, and none is among
+// GroupRuns moves older run directories into runs-NNN_MMM folders, regardless of
+// completion state. Every number in the window must exist, and none may be among
 // the newest Keep runs. Dry-run changes no file.
 func GroupRuns(root string, options RunGroupOptions) (RunGroupPlan, error) {
 	if options.Size < 1 {
@@ -365,10 +365,6 @@ func checkRunWindow(canonical string, locations map[int][]groupedRunLocation, ke
 			return runWindow{}, fmt.Sprintf("run %s already sits in %s", found[0].id, found[0].group), nil
 		case found[0].group == name:
 			continue
-		}
-		complete, err := IsRunComplete(canonical, found[0].id)
-		if err != nil || !complete {
-			return runWindow{}, fmt.Sprintf("run %s is not complete", found[0].id), nil
 		}
 		destination := filepath.Join(canonical, qualityRunsRelativePath, name, found[0].id)
 		if _, err := os.Lstat(destination); err == nil {

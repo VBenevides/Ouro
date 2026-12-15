@@ -2,6 +2,34 @@
 
 All notable changes to Ouro are documented here.
 
+## [0.1.5] - 2026-12-10
+
+### Features
+
+- Add `quality.max_parallel_gates` to limit concurrent gates. Stages with Rust gates default to one active gate.
+- Add `quality.scratch_dir` to select the directory for isolated input mirrors. Relative paths resolve from the project root.
+- Reuse Cargo build artifacts under `.ouro/quality/target` across quality runs.
+- Share `.ouro/quality/advisory-db` across managed `cargo audit` gates. Fetch once before audits and use `--no-fetch` afterward.
+- Recover abandoned input mirrors when their recorded owner process has ended. Report the recovered disk space.
+- Expand leading `~`, `$HOME`, and `${ROOT}` in configured gate executables, scanner executables, and `cargo audit --file` values.
+- Add `ouro runs group [--size 10] [--keep 2] [--dry-run]` to organize older run directories into numbered group folders.
+- Move older run directories intact, including incomplete runs. Preserve their completion state and keep the newest runs at the root.
+- Include grouped runs in history, baseline selection, artifact retention, and run numbering. Preserve stored result paths and provide path resolution.
+
+### Bugfixes
+
+- Return `BLOCKED` when a required planned gate does not run. Omitted advisory gates produce `PASS_WITH_WARNINGS` instead of a clean pass.
+- Preserve mirror file modification times so Cargo can reuse cached build artifacts.
+- Do not forward caller Cargo environment variables into gates. Preserve explicit gate environment settings.
+- Identify the gate, command, and configured limit in timeout diagnostics. Keep existing timeout precedence without a separate build budget.
+- Distinguish unmeasured Sonar coverage from measured zero. Record coverage input availability and warn when configured reports yield no coverage measure.
+
+### Other
+
+- Document run grouping, configured paths, cache locations, scratch directories, concurrency, and coverage availability.
+- Include run grouping in the embedded `ouro-quality` skill description and usage instructions.
+- Add regression tests for scheduling, mirror cleanup, cache reuse, omitted gates, timeouts, coverage availability, portable paths, and grouped history.
+
 ## [0.1.4] - 2026-11-03
 
 ### Bugfixes
