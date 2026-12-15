@@ -6,6 +6,7 @@ All notable changes to Ouro are documented here.
 
 ### Features
 
+- Exit with code 10 when `ouro quality` finds a missing tool, before any gate runs. Add `--skip-missing` to run the gates that can run. Add `--install-missing` to install pinned `golangci-lint`, `govulncheck`, `gremlins`, `ruff`, and `pip-audit` under `.ouro/tools`. Ouro never installs CodeQL or Sonar.
 - Move `go-race` to the `fast` level. Add the advisory `go-mutation` gate (Gremlins) to `complete`.
 - Add quality profiles for C, C++, C#, and Java. Ouro skips a gate when the project does not configure its tool, for example `clang-tidy` without `compile_commands.json` or Checkstyle without a build file entry.
 - Rename the `deep` quality level to `complete` and remove the `strict` level. Use `--stage complete`, `--level complete`, `quality.profile: complete`, `quality.complete`, and `quality.timeouts.complete`. Mutation gates now run in `complete`.

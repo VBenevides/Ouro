@@ -331,7 +331,7 @@ func assertQualityBlocked(t *testing.T, commands []config.GateConfig, status str
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	if code := Run([]string{"quality", "--root", dir, "--stage", "fast"}, &out, &errOut); code != 1 {
+	if code := Run([]string{"quality", "--root", dir, "--stage", "fast", "--skip-missing"}, &out, &errOut); code != 1 {
 		t.Fatalf("exit code %d: output=%q error=%q", code, out.String(), errOut.String())
 	}
 	if !strings.Contains(out.String(), status) {

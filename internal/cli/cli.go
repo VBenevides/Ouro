@@ -47,7 +47,7 @@ var helpEntries = map[string]helpEntry{
 	"version":  {"print the embedded Ouro version", "ouro version", "none"},
 	"init":     {"initialize or refresh Ouro quality metadata in an existing project", "ouro init [--force] [--level LEVEL] [--root PATH]", "--root PATH      project root (default: current directory)\n--force          refresh existing configuration and detected integrations\n--level LEVEL    fast or complete; defaults to fast"},
 	"doctor":   {"check configuration, language coverage, Git, tools, and quality preflight", "ouro doctor [--root PATH] [--json]", "--root PATH  project root\n--json       write machine-readable diagnostics and a quality plan"},
-	"quality":  {"run configured quality gates or inspect readiness", "ouro quality [--root PATH] [--stage STAGE] [--item [NAME]] [--run-id ID] [--plan] [--json]", "--root PATH   project root (default: current directory)\n--stage STAGE  fast, or complete (fast + complete); defaults to quality.profile or fast\n--item [NAME] exact configured gate name; repeatable or comma-separated; omit NAME to list all project items without execution\n--run-id ID    durable quality run ID; generated when omitted\n--plan         report gate discovery and local readiness without running gates\n--json         write the item list, plan, or completed run result as JSON"},
+	"quality":  {"run configured quality gates or inspect readiness", "ouro quality [--root PATH] [--stage STAGE] [--item [NAME]] [--run-id ID] [--plan] [--json] [--skip-missing | --install-missing]", "--root PATH   project root (default: current directory)\n--stage STAGE  fast, or complete (fast + complete); defaults to quality.profile or fast\n--item [NAME] exact configured gate name; repeatable or comma-separated; omit NAME to list all project items without execution\n--run-id ID    durable quality run ID; generated when omitted\n--plan         report gate discovery and local readiness without running gates\n--json         write the item list, plan, or completed run result as JSON\n--skip-missing    run the gates that can run when tools are missing; without a flag, missing tools exit with code 10\n--install-missing install missing tools that Ouro can install under .ouro/tools, then run. Ouro never installs CodeQL or Sonar"},
 	"runs":     {"group older quality runs into folders", "ouro runs group [--root PATH] [--size N] [--keep N] [--dry-run]", "--root PATH  project root (default: current directory)\n--size N     runs in each group folder (default: 10)\n--keep N     newest runs that stay at the root (default: 2)\n--dry-run    list the moves without changing files"},
 	"skill":    {"print the embedded ouro-quality SKILL.md", "ouro skill", "none"},
 	"update":   {"update Ouro from the main branch on GitHub (needs git and go)", "ouro update [--check]", "--check  report whether main has a newer VERSION without installing it"},
@@ -229,6 +229,8 @@ func runQuality(args []string, out, errOut io.Writer) int {
 	runID := flags.String("run-id", "", "durable quality run ID; generated when omitted")
 	planOnly := flags.Bool("plan", false, "report local readiness without running gates")
 	jsonOutput := flags.Bool("json", false, "write the plan or run result as JSON")
+	skipMissing := flags.Bool("skip-missing", false, "run the gates that can run when tools are missing")
+	installMissing := flags.Bool("install-missing", false, "install missing tools that Ouro can install, then run")
 	var items qualityItemFlag
 	flags.Var(&items, "item", "exact gate name; omit the value to list project items")
 	if err := flags.Parse(qualityItemArguments(args)); err != nil {
@@ -236,6 +238,10 @@ func runQuality(args []string, out, errOut io.Writer) int {
 	}
 	if flags.NArg() > 0 {
 		_, _ = fmt.Fprintf(errOut, "ouro quality: unexpected argument %q\n", flags.Arg(0))
+		return 2
+	}
+	if *skipMissing && *installMissing {
+		_, _ = fmt.Fprintln(errOut, "ouro quality: --skip-missing and --install-missing cannot be used together")
 		return 2
 	}
 	stageExplicit := false
@@ -278,11 +284,20 @@ func runQuality(args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(errOut, "ouro quality: invalid quality stage %q; use \"fast\" or \"complete\"%s\n", stageValue, removedStageNote(stageValue))
 		return 2
 	}
-	if items.requested && len(items.names) == 0 {
+	listing := items.requested && len(items.names) == 0
+	if (listing || *planOnly) && *installMissing {
+		_, _ = fmt.Fprintln(errOut, "ouro quality: --install-missing cannot be used with --plan or an item list; they never install")
+		return 2
+	}
+	useManagedTools(abs)
+	if listing {
 		return runQualityItems(abs, cfg, *jsonOutput, out, errOut)
 	}
 	if *planOnly {
 		return runQualityPlan(abs, cfg, stageValue, *jsonOutput, out, errOut, items.names...)
+	}
+	if code := resolveMissing(abs, cfg, stageValue, items.names, *skipMissing, *installMissing, out, errOut); code >= 0 {
+		return code
 	}
 	return runSelectedQualityExecution(abs, cfg, stageValue, qualityExecutionSelection{runID: strings.TrimSpace(*runID), items: items.names}, *jsonOutput, out, errOut)
 }

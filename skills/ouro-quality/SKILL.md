@@ -30,6 +30,11 @@ runs the deterministic quality gate and returns evidence.
   inspect `ouro help COMMAND` for arguments. Provisioning and destructive or
   service-lifecycle actions still require the host's permissions. Do not report
   unavailable analyzers as passed. After repair, run quality again.
+- **Missing tools:** `ouro quality` exits with exit code 10 when a needed tool is
+  absent, and it runs no gate. Ask the user which option to use. `--skip-missing`
+  runs the gates that can run, and a required gate that cannot run gives `BLOCKED`.
+  `--install-missing` installs pinned tools under `.ouro/tools`. Use only one of the
+  two flags. Ouro never installs CodeQL, Sonar, or language toolchains.
 - **Group older runs:** When artifact moves are authorized, use `ouro runs group`.
   Preview the moves with `--dry-run`. Preserve the newest runs with `--keep`.
 

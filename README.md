@@ -98,6 +98,24 @@ gate when the project does not configure the tool that the gate needs.
 | C# | `.cs`, `.csproj`, `.sln` | Ouro targets the single solution or project in the folder. Two solutions in one folder skip the gates. |
 | Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
 
+### Missing tools
+
+Before `ouro quality` runs any gate, it checks that each tool for a detected language
+exists. If a tool is missing, Ouro exits with exit code 10 and runs nothing. The
+message lists each missing tool and names two options:
+
+- `--skip-missing` runs the gates that can run. A skipped required gate gives `BLOCKED`.
+- `--install-missing` installs the missing tools that Ouro can install, then runs.
+
+Use only one of the two flags. Together they give exit code 2. `--plan` and `--item`
+never install. Exit code 1 means a gate failed. Exit code 2 means a usage error.
+
+Ouro installs a pinned version of `golangci-lint`, `govulncheck`, `gremlins`, `ruff`,
+and `pip-audit` under `.ouro/tools`. It needs `go` or `python3` on `PATH` for this.
+Ouro builds Go tools from source and installs Python tools into a virtual environment.
+It does not install language toolchains, project dependencies, CodeQL, or Sonar.
+You configure CodeQL and Sonar yourself.
+
 ### Gates by level
 
 `complete` runs every `fast` gate and then the gates below. Each gate belongs to one level.
