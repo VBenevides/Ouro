@@ -25,16 +25,27 @@ runs the deterministic quality gate and returns evidence.
 - **Remediate and reverify:** When asked to fix failures, validate findings against
   the source, make the smallest correct changes, then run quality again.
   Preserve the requested profile, gates, thresholds, and exclusions.
-- **Repair prerequisites:** Missing tools or service failures are distinct from
-  code findings. Use `ouro tools`, `ouro setup`, or `ouro services` as applicable;
-  inspect `ouro help COMMAND` for arguments. Provisioning and destructive or
-  service-lifecycle actions still require the host's permissions. Do not report
-  unavailable analyzers as passed. After repair, run quality again.
+- **Repair prerequisites:** Missing tools and service failures are distinct from
+  code findings. Do not report unavailable analyzers as passed. After repair, run
+  quality again. For services, use `ouro services`; inspect `ouro help COMMAND` for
+  arguments. Destructive or service-lifecycle actions still require the host's permissions.
 - **Missing tools:** `ouro quality` exits with exit code 10 when a needed tool is
-  absent, and it runs no gate. Ask the user which option to use. `--skip-missing`
-  runs the gates that can run, and a required gate that cannot run gives `BLOCKED`.
-  `--install-missing` installs pinned tools under `.ouro/tools`. Use only one of the
-  two flags. Ouro never installs CodeQL, Sonar, or language toolchains.
+  absent, and it runs no gate. The message lists each missing tool and its gates.
+  Exit code 1 means a gate failed. Exit code 2 means a usage error.
+  1. Run `ouro quality --plan` to see all missing tools without a run.
+  2. Ask the user which option to use. Do not pick one without approval.
+  3. `--install-missing` installs only tools that Ouro can install, then runs. Ouro
+     installs `golangci-lint`, `ruff`, `gremlins`, `govulncheck`, and `pip-audit`
+     under `.ouro/tools`. It checks the SHA-256 of each downloaded archive against
+     `internal/provision/tools.lock.json`. A failed install exits with code 1 and
+     runs no gate. Report the failure. Do not install the tool by another route.
+  4. `--skip-missing` runs the gates that can run. A skipped required gate gives
+     `BLOCKED`, which is not a pass. Report each skipped gate.
+  5. Use only one of the two flags. Neither works with `--plan` or `--item`.
+  Ouro never installs CodeQL, Sonar, language toolchains (`go`, `python3`, `cargo`,
+  `node`, `dotnet`, `java`, `cmake`), or project dependencies. For those tools and
+  for `mypy`, `eslint`, `cppcheck`, and similar, the message gives guidance. Tell the
+  user to install them, then run quality again.
 - **Group older runs:** When artifact moves are authorized, use `ouro runs group`.
   Preview the moves with `--dry-run`. Preserve the newest runs with `--keep`.
 
