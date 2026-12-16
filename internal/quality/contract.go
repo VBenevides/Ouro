@@ -1169,7 +1169,7 @@ func validRequirementSource(value RequirementSource) bool {
 	}
 }
 
-// legacyDeepProfile names the level that Ouro 0.1.5 renamed to complete.
+// legacyDeepProfile names the level that Ouro 0.2.0 renamed to complete.
 const legacyDeepProfile = "deep"
 
 func validProfile(profile ProfileIdentity) bool {
