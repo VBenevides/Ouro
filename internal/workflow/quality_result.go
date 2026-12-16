@@ -309,22 +309,62 @@ func structuredFindingOccurrences(current []findings.Finding, previous []quality
 	}
 	for key, indexes := range groups {
 		previousGroup := previousGroups[key]
-		usedOccurrences := make(map[int]bool, len(previousGroup))
-		assigned := make(map[int]bool, len(indexes))
 		maxOccurrence := len(indexes) + len(previousGroup) + 1
-		assignment := findingOccurrenceAssignment{current: current, key: key, indexes: indexes, previousGroup: previousGroup, maxOccurrence: maxOccurrence, usedOccurrences: usedOccurrences, assigned: assigned, occurrenceByIndex: occurrenceByIndex}
+		assignment := findingOccurrenceAssignment{
+			current:           current,
+			indexes:           indexes,
+			usedOccurrences:   make(map[int]bool, len(previousGroup)),
+			assigned:          make(map[int]bool, len(indexes)),
+			occurrenceByIndex: occurrenceByIndex,
+		}
+		if len(previousGroup) > 0 {
+			assignment.previousByLine = groupFindingsByLine(previousGroup)
+			assignment.occurrenceByID = structuredOccurrenceIDs(key, maxOccurrence)
+		}
 		assignment.assignPrevious()
-		assignUnassignedFindingOccurrences(current, indexes, usedOccurrences, assigned, occurrenceByIndex)
+		assignUnassignedFindingOccurrences(current, indexes, assignment.usedOccurrences, assignment.assigned, occurrenceByIndex)
 	}
 	return occurrenceByIndex
 }
 
+// groupFindingsByLine indexes previous findings by start line. A current finding
+// can only match a previous one on the same line, so grouped comparison avoids a
+// full scan per finding.
+func groupFindingsByLine(previous []quality.Finding) map[int][]quality.Finding {
+	byLine := make(map[int][]quality.Finding, len(previous))
+	for _, finding := range previous {
+		if finding.Start == nil {
+			continue
+		}
+		byLine[finding.Start.Line] = append(byLine[finding.Start.Line], finding)
+	}
+	return byLine
+}
+
+// structuredOccurrenceIDs maps every occurrence identity hash of one finding key
+// to its occurrence index. Building it once avoids re-hashing the same identity
+// for every candidate match. The first occurrence wins, which matches an
+// ascending search.
+func structuredOccurrenceIDs(key string, maxOccurrence int) map[string]int {
+	ids := make(map[string]int, maxOccurrence+1)
+	for occurrence := 0; occurrence <= maxOccurrence; occurrence++ {
+		identity := key
+		if occurrence > 0 {
+			identity += "\x00" + strconv.Itoa(occurrence)
+		}
+		id := quality.IdentityHash([]byte(identity))
+		if _, exists := ids[id]; !exists {
+			ids[id] = occurrence
+		}
+	}
+	return ids
+}
+
 type findingOccurrenceAssignment struct {
 	current           []findings.Finding
-	key               string
 	indexes           []int
-	previousGroup     []quality.Finding
-	maxOccurrence     int
+	previousByLine    map[int][]quality.Finding
+	occurrenceByID    map[string]int
 	usedOccurrences   map[int]bool
 	assigned          map[int]bool
 	occurrenceByIndex []int
@@ -336,17 +376,15 @@ func (assignment findingOccurrenceAssignment) assignPrevious() {
 		if position == nil {
 			continue
 		}
-		for _, finding := range assignment.previousGroup {
-			if finding.Start == nil || finding.Start.Line != position.Line || assignment.assigned[index] {
-				continue
-			}
-			occurrence := structuredPreviousOccurrence(finding, assignment.key, assignment.maxOccurrence)
-			if occurrence < 0 || assignment.usedOccurrences[occurrence] {
+		for _, finding := range assignment.previousByLine[position.Line] {
+			occurrence, known := assignment.occurrenceByID[finding.ID]
+			if !known || assignment.usedOccurrences[occurrence] {
 				continue
 			}
 			assignment.occurrenceByIndex[index] = occurrence
 			assignment.usedOccurrences[occurrence] = true
 			assignment.assigned[index] = true
+			break
 		}
 	}
 }
@@ -382,19 +420,6 @@ func structuredFindingKey(source findings.Finding) string {
 
 func structuredQualityFindingKey(source quality.Finding) string {
 	return source.SourceTool + "\x00" + source.RuleID + "\x00" + source.Path
-}
-
-func structuredPreviousOccurrence(source quality.Finding, key string, maxOccurrence int) int {
-	for occurrence := 0; occurrence <= maxOccurrence; occurrence++ {
-		identity := key
-		if occurrence > 0 {
-			identity += "\x00" + strconv.Itoa(occurrence)
-		}
-		if quality.IdentityHash([]byte(identity)) == source.ID {
-			return occurrence
-		}
-	}
-	return -1
 }
 
 func structuredFinding(runID string, source findings.Finding) quality.Finding {
