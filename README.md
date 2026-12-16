@@ -466,3 +466,20 @@ go vet ./...
 The maintainer runs `local/update-dependencies.sh` to read the latest releases and rewrite
 `tools.lock.json`. The script needs `curl` and `jq`. It writes the file only when it finds
 every hash. Review the diff and commit the lock file.
+
+### Create a release
+
+1. Set `VERSION` and add its entry to `CHANGELOG.md`.
+2. Commit and push the release commit.
+3. Run `./scripts/release.sh --publish`.
+
+The script builds the Linux x86-64 binary with `CGO_ENABLED=0`, rejects a
+dynamically linked file, and writes `dist/releases/ouro-v<version>-linux-amd64`
+and its `.sha256` checksum. It creates the `v<version>` tag and attaches the
+binary and checksum to the GitHub release. The release notes contain install
+steps and the `CHANGELOG.md` entry for the version. The script pushes only the
+tag, not the branch, and requires a clean working tree.
+
+Run `./scripts/release.sh` without `--publish` to build and inspect the files
+first. Publishing needs `gh` and `gh auth login`. The script needs `readelf` and
+`sha256sum`.
