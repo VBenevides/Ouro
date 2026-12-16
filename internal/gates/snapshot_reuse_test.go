@@ -4,15 +4,32 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+
+	"github.com/VBenevides/Ouro/internal/process"
 )
+
+// lockedRunner keeps parallel gate execution race free, because the shared
+// inspectingRunner records one command without a lock.
+type lockedRunner struct {
+	mu      sync.Mutex
+	command process.Command
+}
+
+func (r *lockedRunner) Run(_ context.Context, command process.Command) process.Result {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.command = command
+	return process.Result{Status: process.StatusPass, ExitCode: 0}
+}
 
 // TestExecutorReusesSuppliedProjectSnapshot proves that one batch shares the
 // caller snapshot, so Ouro walks the inputs once instead of once per gate.
 func TestExecutorReusesSuppliedProjectSnapshot(t *testing.T) {
 	root := t.TempDir()
 	const supplied = "supplied-project-snapshot"
-	results := (Executor{Runner: &inspectingRunner{}, ProjectSnapshot: supplied}).Run(context.Background(), root, []Gate{
+	results := (Executor{Runner: &lockedRunner{}, ProjectSnapshot: supplied}).Run(context.Background(), root, []Gate{
 		{Name: "first", Command: []string{"true"}},
 		{Name: "second", Command: []string{"true"}},
 	}, true)
