@@ -73,18 +73,34 @@ type evidenceSet struct {
 	tools    []string
 }
 
+// Omission records supported source evidence that did not become a component.
+// A plan uses it to explain why a project with source files has no gates.
+type Omission struct {
+	Language      string `json:"language"`
+	ComponentRoot string `json:"component_root"`
+	Files         int    `json:"files"`
+}
+
 func Detect(root string) ([]Detection, error) {
+	detections, _, err := DetectWithOmissions(root)
+	return detections, err
+}
+
+// DetectWithOmissions also reports the source sets that the component threshold
+// dropped, so a caller can explain the omission instead of reporting silence.
+func DetectWithOmissions(root string) ([]Detection, []Omission, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files, err := languageFiles(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	roots := manifestRoots(files)
 	sets := collectEvidence(files, roots)
-	return detectionsFromSets(sets, files), nil
+	detections, omissions := detectionsFromSets(sets, files)
+	return detections, omissions, nil
 }
 
 func languageFiles(root string) ([]fileRecord, error) {
@@ -414,7 +430,7 @@ func addRustToolEvidence(file fileRecord, roots map[string][]string, sets map[st
 	set.tools = append(set.tools, tool)
 }
 
-func detectionsFromSets(sets map[string]map[string]*evidenceSet, files []fileRecord) []Detection {
+func detectionsFromSets(sets map[string]map[string]*evidenceSet, files []fileRecord) ([]Detection, []Omission) {
 	roots := manifestRoots(files)
 	languageNames := make([]string, 0, len(sets))
 	for language := range sets {
@@ -422,12 +438,18 @@ func detectionsFromSets(sets map[string]map[string]*evidenceSet, files []fileRec
 	}
 	sort.Strings(languageNames)
 	result := make([]Detection, 0)
+	omissions := make([]Omission, 0)
 	for _, language := range languageNames {
 		for component, set := range sets[language] {
 			detection, ok := detectionForSet(language, component, set, files, roots)
 			if ok {
 				result = append(result, detection)
+				continue
 			}
+			if set.files == 0 {
+				continue
+			}
+			omissions = append(omissions, Omission{Language: language, ComponentRoot: component, Files: set.files})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {
@@ -436,7 +458,13 @@ func detectionsFromSets(sets map[string]map[string]*evidenceSet, files []fileRec
 		}
 		return result[i].Language < result[j].Language
 	})
-	return result
+	sort.Slice(omissions, func(i, j int) bool {
+		if omissions[i].ComponentRoot != omissions[j].ComponentRoot {
+			return omissions[i].ComponentRoot < omissions[j].ComponentRoot
+		}
+		return omissions[i].Language < omissions[j].Language
+	})
+	return result, omissions
 }
 
 func detectionForSet(language, component string, set *evidenceSet, files []fileRecord, roots map[string][]string) (Detection, bool) {

@@ -70,7 +70,7 @@ func BuildPlan(ctx context.Context, options PlanOptions) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	detections, err := languages.Detect(root)
+	detections, omissions, err := languages.DetectWithOmissions(root)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -111,8 +111,20 @@ func BuildPlan(ctx context.Context, options PlanOptions) (Plan, error) {
 	}
 	addConfiguredLanguageGaps(options.Config.Languages, detectedLanguages, &state)
 	if len(plan.Components) == 0 {
+		for _, omission := range omissions {
+			componentRoot, err := relativeComponentRoot(root, omission.ComponentRoot)
+			if err != nil {
+				return Plan{}, err
+			}
+			files := "files"
+			if omission.Files == 1 {
+				files = "file"
+			}
+			state.addGap(CoverageGap{Code: "component-needs-more-evidence", Language: omission.Language, ComponentRoot: componentRoot,
+				Reason: fmt.Sprintf("Detected %d %s source %s in %q without a build manifest. Ouro needs a build manifest or at least two source files.", omission.Files, omission.Language, files, componentRoot)})
+		}
 		state.addGap(CoverageGap{Code: "no-language-components", Reason: "No supported or unsupported language component was detected."})
-		state.addNextStep(Action{Code: "add-language-evidence", Message: "Add a supported manifest or source files, or configure a generic quality gate."})
+		state.addNextStep(Action{Code: "add-language-evidence", Message: "Add a supported build manifest, at least two source files of one language, or configure a generic quality gate."})
 	}
 	if err := addCandidateGates(root, candidates, &plan, &state); err != nil {
 		return Plan{}, err
