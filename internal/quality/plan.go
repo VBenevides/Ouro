@@ -590,19 +590,24 @@ func (state *plannerState) addCodeQL(plan *Plan, cfg config.CodeQLConfig, detect
 
 func (state *plannerState) assessCodeQLLanguages(value string, detections []languages.Detection) {
 	matched := false
-	for _, language := range strings.Split(value, ",") {
-		language = strings.ToLower(strings.TrimSpace(language))
-		if language == "typescript" {
-			language = "javascript"
+	for _, configured := range strings.Split(value, ",") {
+		language := strings.ToLower(strings.TrimSpace(configured))
+		if language == "" {
+			continue
 		}
-		for _, detection := range detections {
-			if detection.Supported && (detection.Language == language || language == "javascript" && detection.Language == "typescript") {
-				matched = true
-			}
-		}
-		if !supportedCodeQLLanguage(language) {
+		name, ok := normalizeCodeQLLanguage(language)
+		if !ok {
 			state.addNextStep(Action{Code: "review-codeql-language", Message: fmt.Sprintf("Review CodeQL language %q; it is not covered by an Ouro language profile.", language)})
 			state.addGap(CoverageGap{Code: "unsupported-codeql-language", Language: language, Reason: fmt.Sprintf("CodeQL language %q is not covered by an Ouro language profile.", language)})
+			continue
+		}
+		for _, detection := range detections {
+			if !detection.Supported {
+				continue
+			}
+			if detected, ok := CodeQLLanguageName(detection.Language); ok && detected == name {
+				matched = true
+			}
 		}
 	}
 	if !matched {
@@ -986,10 +991,6 @@ func configuredSonar(cfg config.SonarConfig) bool {
 }
 
 func supportedCodeQLLanguage(language string) bool {
-	switch language {
-	case "go", "python", "javascript", "typescript", "rust":
-		return true
-	default:
-		return false
-	}
+	_, supported := normalizeCodeQLLanguage(language)
+	return supported
 }

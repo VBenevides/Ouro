@@ -9,6 +9,7 @@ import (
 
 	"github.com/VBenevides/Ouro/internal/config"
 	"github.com/VBenevides/Ouro/internal/languages"
+	"github.com/VBenevides/Ouro/internal/quality"
 )
 
 type initIntegrations struct {
@@ -240,14 +241,13 @@ func detectedLanguageNames(detections []languages.Detection) string {
 func codeQLLanguageNames(detections []languages.Detection) []string {
 	seen := make(map[string]bool)
 	for _, language := range detectedLanguages(detections) {
-		codeQLLanguage := language
-		if language == "typescript" {
-			codeQLLanguage = "javascript"
+		name, ok := quality.CodeQLLanguageName(language)
+		// Rust support in CodeQL is a preview. Keep init conservative and let the
+		// user configure it.
+		if !ok || name == "rust" {
+			continue
 		}
-		switch codeQLLanguage {
-		case "go", "python", "javascript":
-			seen[codeQLLanguage] = true
-		}
+		seen[name] = true
 	}
 	result := make([]string, 0, len(seen))
 	for language := range seen {
