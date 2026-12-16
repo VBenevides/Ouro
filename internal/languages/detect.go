@@ -1,10 +1,12 @@
 package languages
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -211,6 +213,38 @@ func addTestEvidence(file fileRecord, roots map[string][]string, sets map[string
 	}
 }
 
+const (
+	rustTestAttribute     = "#[test]"
+	rustTestModuleKeyword = "cfg(test)"
+	maxRustEvidenceBytes  = 1 << 20
+)
+
+// addRustTestEvidence records unit tests that live inside Rust source files.
+// Cargo runs them with the `cargo test` gate, and no file name marks them.
+func addRustTestEvidence(file fileRecord, roots map[string][]string, sets map[string]map[string]*evidenceSet) {
+	if strings.ToLower(filepath.Ext(file.Name)) != ".rs" || testSource(file, "rust") {
+		return
+	}
+	if !rustSourceHasTests(filepath.Join(file.Root, file.Name)) {
+		return
+	}
+	component := componentFor(file.Root, "rust", roots)
+	addEvidence(sets, "rust", component, "test", file.Path, "Rust unit tests in source file")
+}
+
+func rustSourceHasTests(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = file.Close() }()
+	data, err := io.ReadAll(io.LimitReader(file, maxRustEvidenceBytes))
+	if err != nil {
+		return false
+	}
+	return bytes.Contains(data, []byte(rustTestAttribute)) || bytes.Contains(data, []byte(rustTestModuleKeyword))
+}
+
 func manifestRoots(files []fileRecord) map[string][]string {
 	result := map[string][]string{}
 	for _, file := range files {
@@ -231,6 +265,7 @@ func collectEvidence(files []fileRecord, roots map[string][]string) map[string]m
 		addRustToolEvidence(file, roots, sets)
 		addGoToolEvidence(file, roots, sets)
 		addTestEvidence(file, roots, sets)
+		addRustTestEvidence(file, roots, sets)
 	}
 	addBuildToolEvidence(files, roots, sets)
 	return sets
