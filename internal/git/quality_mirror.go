@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -113,14 +114,28 @@ func (m *QualityMirror) copyIn(relative string) error {
 }
 
 func copyFile(from, to string, mode os.FileMode, modified time.Time) error {
-	data, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(to, data, mode); err != nil {
+	if err := writeFileFrom(from, to, mode); err != nil {
 		return err
 	}
 	return os.Chtimes(to, modified, modified)
+}
+
+// writeFileFrom streams from into to so mirroring a large input or dependency
+// file does not hold its whole contents in memory.
+func writeFileFrom(from, to string, mode os.FileMode) error {
+	source, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
+	destination, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(destination, source); err != nil {
+		return errors.Join(err, destination.Close())
+	}
+	return destination.Close()
 }
 
 // Sync copies gate-made edits back to the project. Existing inputs are updated
@@ -176,17 +191,58 @@ func (m *QualityMirror) copyBack(relative string) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(from)
+	changed, err := fileContentsDiffer(from, to, info.Size())
 	if err != nil {
 		return err
 	}
-	if current, err := os.ReadFile(to); err == nil && bytes.Equal(current, data) {
+	if !changed {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(to, data, info.Mode().Perm())
+	return writeFileFrom(from, to, info.Mode().Perm())
+}
+
+// fileContentsDiffer reports whether the mirrored input differs from its source
+// file. A missing or non-regular destination differs. Both files are compared in
+// fixed-size chunks so write-back does not buffer either one.
+func fileContentsDiffer(from, to string, size int64) (bool, error) {
+	current, err := os.Stat(to)
+	if err != nil {
+		return true, nil
+	}
+	if !current.Mode().IsRegular() || current.Size() != size {
+		return true, nil
+	}
+	source, err := os.Open(from)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = source.Close() }()
+	target, err := os.Open(to)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = target.Close() }()
+	sourceBuffer := make([]byte, 32*1024)
+	targetBuffer := make([]byte, 32*1024)
+	for {
+		sourceBytes, sourceErr := io.ReadFull(source, sourceBuffer)
+		targetBytes, targetErr := io.ReadFull(target, targetBuffer)
+		if sourceBytes != targetBytes || !bytes.Equal(sourceBuffer[:sourceBytes], targetBuffer[:targetBytes]) {
+			return true, nil
+		}
+		if sourceErr == io.EOF || sourceErr == io.ErrUnexpectedEOF {
+			return false, nil
+		}
+		if sourceErr != nil {
+			return false, sourceErr
+		}
+		if targetErr != nil {
+			return false, targetErr
+		}
+	}
 }
 
 func (m *QualityMirror) ignored(ctx context.Context, paths []string) (map[string]bool, error) {
