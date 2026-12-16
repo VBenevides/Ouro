@@ -20,6 +20,7 @@ All notable changes to Ouro are documented here.
 - Move older run directories intact, including incomplete runs. Preserve their completion state and keep the newest runs at the root.
 - Include grouped runs in history, baseline selection, artifact retention, and run numbering. Preserve stored result paths and provide path resolution.
 - Explain a dropped language component with a `component-needs-more-evidence` coverage gap. The gap names the language, directory, file count, and the build-manifest or two-source-file threshold.
+- Install the latest Linux x86-64 release binary with `install.sh`. The script downloads the binary and its SHA-256 file, verifies the checksum, and moves the binary into place.
 
 ### Bugfixes
 

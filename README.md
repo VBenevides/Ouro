@@ -10,7 +10,8 @@ models, providers, agent sessions, or nested harnesses.
 ## Requirements
 
 - Git, and an existing Git repository to check.
-- Go, to install or update Ouro from source. The version in `go.mod` is the minimum.
+- Go, to install from source or run `ouro update`. The version in `go.mod` is the minimum.
+- `curl` and `sha256sum` (or `shasum`) to install a release binary.
 - `make`, only for `make install`.
 - Optional analyzers: `golangci-lint`, `govulncheck`, `ruff`, `gremlins`, `pip-audit`, CodeQL, and SonarQube.
   Ouro installs its pinned analyzers only with the explicit `--install-missing` flag.
@@ -18,24 +19,27 @@ models, providers, agent sessions, or nested harnesses.
 
 ## Install
 
-Install the latest `main` branch:
+Install the latest release binary:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/VBenevides/Ouro/main/install.sh | sh
 ```
 
-The script clones the repository, builds `ouro` with Go, and copies it to
+The script finds the latest GitHub release, downloads the Linux x86-64 binary and
+its `.sha256` file, verifies the checksum, and moves the binary to
 `~/.local/bin/ouro`. It warns when another `ouro` comes first on `PATH`.
+Release binaries support Linux x86-64 only, and the release install does not need Go.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OURO_REF` | `main` | Branch or tag to build. |
+| `OURO_VERSION` | latest release | Release version to install, for example `0.2.0`. |
 | `OURO_INSTALL_DIR` | `~/.local/bin` | Directory for the `ouro` executable. |
-| `OURO_REPO` | `https://github.com/VBenevides/Ouro` | Repository to clone. |
+| `OURO_REPO` | `https://github.com/VBenevides/Ouro` | HTTPS repository that hosts the release. |
 
 To install from a checkout, run `make install`. It builds `dist/ouro` and copies it
 to `$(PREFIX)/bin`. The default `PREFIX` is `~/.local`. Use
 `make install PREFIX=/usr/local` to change it. `make uninstall` removes the file.
+Source installs need Go and work on the current platform.
 
 To build Linux and Windows amd64 executables, run `./build.sh`. The outputs go to
 `dist/` by default.
