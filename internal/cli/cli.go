@@ -121,6 +121,7 @@ func runDoctor(args []string, out, errOut io.Writer) int {
 		_, _ = fmt.Fprintf(errOut, "ouro doctor: %v\n", err)
 		return 1
 	}
+	useManagedTools(abs)
 	checks, detections, qualityPlan := collectDoctorChecks(abs)
 	ready := doctorChecksReady(checks)
 	if *jsonOutput {
@@ -483,6 +484,7 @@ func runTools(args []string, out, errOut io.Writer) int {
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
+	useManagedTools(projectRoot())
 	names := append([]string(nil), flags.Args()...)
 	if len(names) == 0 {
 		names = []string{"git", "codex", "codeql", "sonar-scanner", "go", "python", "rustc", "node"}
