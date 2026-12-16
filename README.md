@@ -1,6 +1,6 @@
 # Ouro
 
-Release version: **0.1.5**. `VERSION` is embedded in the executable at build time.
+Release version: **0.2.0**. `VERSION` is embedded in the executable at build time.
 
 Ouro is a deterministic quality-gate runner for an existing Git repository. It
 runs configured checks, stores immutable per-run evidence, and returns a
@@ -12,8 +12,9 @@ models, providers, agent sessions, or nested harnesses.
 - Git, and an existing Git repository to check.
 - Go, to install or update Ouro from source. The version in `go.mod` is the minimum.
 - `make`, only for `make install`.
-- Optional analyzers: `golangci-lint`, `govulncheck`, CodeQL, and SonarQube.
-  Ouro never installs them during a quality run.
+- Optional analyzers: `golangci-lint`, `govulncheck`, `ruff`, `gremlins`, `pip-audit`, CodeQL, and SonarQube.
+  Ouro installs its pinned analyzers only with the explicit `--install-missing` flag.
+  It never installs CodeQL or SonarQube.
 
 ## Install
 
@@ -87,24 +88,33 @@ CodeQL when `codeql` is installed and SonarQube when `SONAR_HOST_URL` and
 configuration after these inputs change. Quality configuration is stored in
 `.ouro/config.yaml`.
 
-Ouro supports Go, Rust, Python, JavaScript, TypeScript, C, C++, C#, and Java.
-It adds gates only for languages it finds in the project. Ouro also skips a
-gate when the project does not configure the tool that the gate needs.
+### Languages
+
+Ouro supports the following languages. It adds gates only for languages it finds
+in the project. Ouro also skips a gate when the project does not configure the
+tool that the gate needs.
 
 | Language | Detected from | Notes |
 | --- | --- | --- |
-| C | `.c` and `.h` files, `CMakeLists.txt` | `clang-tidy` runs only when `compile_commands.json` exists. `clang-format` runs only when `.clang-format` exists. |
-| C++ | `.cc`, `.cpp`, `.cxx`, `.hpp` files, `CMakeLists.txt` | A `.h` file counts as C++ when the same component has C++ sources. Tests run through a CMake workflow preset. |
+| Go | `go.mod`, `go.work`, `.go` files | None. |
+| Rust | `Cargo.toml`, `Cargo.lock`, `.rs` files | Unit tests inside `.rs` files count as test evidence for `rust-test`. |
+| Python | `pyproject.toml`, `requirements.txt`, `setup.py`, `setup.cfg`, `.py` files | `python-typecheck` uses Pyright when configured, otherwise Mypy. |
+| JavaScript | `package.json`, `.js`, `.jsx`, `.mjs`, `.cjs` files | Prettier and ESLint run by default. Biome replaces both when configured. |
+| TypeScript | `tsconfig.json`, `.ts`, `.tsx` files | `typescript-typecheck` runs only when `tsconfig.json` exists. |
+| C | `.c` and `.h` files | `CMakeLists.txt` or `meson.build` groups the sources. `clang-tidy` needs `compile_commands.json`. `clang-format` needs `.clang-format`. |
+| C++ | `.cc`, `.cpp`, `.cxx`, `.hpp`, `.h` files | A `.h` file counts as C++ when the component has C++ sources. `CMakeLists.txt` or `meson.build` groups the sources. Tests use a CMake workflow preset. |
 | C# | `.cs`, `.csproj`, `.sln` | Ouro targets the single solution or project in the folder. Two solutions in one folder skip the gates. |
-| Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
+| Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present and also reads `build.gradle.kts`. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
 
-Ouro creates a component from a build manifest or from at least two source
-files of the same language. One source file without a manifest is a stray file
-and does not create a component. For C and C++, `compile_commands.json` is not
-detection evidence: the `c-tidy` and `cpp-tidy` gates use it only after the
-component exists. When no component is detected, `--plan` reports
-`no-language-components` and, for each source set below this threshold,
-`component-needs-more-evidence` with the language, root, and file count.
+Ouro creates a component from a supported project manifest or from at least two
+source files of the same language. One source file without a manifest is a stray
+file and does not create a component. A `CMakeLists.txt` or `meson.build` file
+groups source files but does not create a component by itself. For C and C++,
+`compile_commands.json` is not detection evidence: the `c-tidy` and `cpp-tidy`
+gates use it only after the component exists. When no component is detected,
+`--plan` reports `no-language-components` and, for each source set below this
+threshold, `component-needs-more-evidence` with the language, root, and file
+count. Kotlin and Ruby sources are reported as unsupported profiles.
 
 ### Missing tools
 
@@ -129,10 +139,11 @@ If Ouro cannot write there, for example in a sandbox, it installs into
 `<project>/.ouro/tools`. Set `OURO_HOME` to use another shared directory. A tool on
 `PATH` always wins over an installed copy.
 
-Ouro installs pinned versions. `golangci-lint`, `ruff`, and `gremlins`
-come as release archives. Ouro downloads each archive over HTTPS and checks its SHA-256
-against `internal/provision/tools.lock.json`. A mismatch stops the install and leaves no
-file. `govulncheck` builds from source with `go`, and `pip-audit` installs with `python3`.
+Ouro installs pinned versions. `golangci-lint`, `ruff`, and `gremlins` come as
+release archives. Ouro downloads each archive over HTTPS and checks its SHA-256
+against [`internal/provision/tools.lock.json`](internal/provision/tools.lock.json).
+A mismatch stops the install and leaves no file. `govulncheck` builds from source
+with `go`, and `pip-audit` installs with `python3`.
 Ouro does not install language toolchains, build tools such as `mvn` or
 `gradle`, other analyzers such as `cppcheck` or `clang-tidy`, project
 dependencies, CodeQL, or Sonar. You configure them yourself.
@@ -148,12 +159,16 @@ A language with no standard race tool has no race gate.
 | Go | `go-format`, `go-vet`, `go-lint`, `go-test`, `go-race` | `go-vulncheck`, `go-mutation` (Gremlins, needs `.gremlins.yaml`) |
 | Rust | `rust-format`, `rust-check`, `rust-clippy`, `rust-test` | `rust-dependency-audit`, `rust-mutation` |
 | Python | `python-format`, `python-ruff`, `python-typecheck`, `python-test` | `python-dependency-audit`, `python-mutation` |
-| JavaScript, TypeScript | `-format`, `-lint`, `-test`, `typescript-typecheck` | `-dependency-audit`, `-mutation` |
-| C, C++ | `-format`, `-lint`, `-tidy`, `-test` | None |
+| JavaScript, TypeScript | `javascript-format`, `javascript-lint`, `javascript-test`, `typescript-format`, `typescript-lint`, `typescript-test`, `typescript-typecheck` | `javascript-dependency-audit`, `javascript-mutation`, `typescript-dependency-audit`, `typescript-mutation` |
+| C, C++ | `c-format`, `c-lint`, `c-tidy`, `c-test`, `cpp-format`, `cpp-lint`, `cpp-tidy`, `cpp-test` | None |
 | C# | `csharp-format`, `csharp-build`, `csharp-test` | `csharp-dependency-audit`, `csharp-mutation` |
 | Java | `java-format`, `java-build`, `java-checkstyle`, `java-pmd`, `java-spotbugs`, `java-test` | `java-dependency-audit`, `java-mutation` |
 
 CodeQL and Sonar run in `complete`. You configure both yourself. Ouro never installs them.
+
+Ouro maps each quality profile to one CodeQL language name. C and C++ use `cpp`,
+C# uses `csharp`, Java uses `java`, TypeScript uses `javascript`, and Go and
+Python use their own names. The `c-cpp` and `java-kotlin` aliases are accepted.
 
 ### Project-defined gates
 

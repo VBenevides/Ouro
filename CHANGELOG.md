@@ -2,7 +2,7 @@
 
 All notable changes to Ouro are documented here.
 
-## [0.1.5] - 2026-12-10
+## [0.2.0] - 2026-12-16
 
 ### Features
 
@@ -19,21 +19,31 @@ All notable changes to Ouro are documented here.
 - Add `ouro runs group [--size 10] [--keep 2] [--dry-run]` to organize older run directories into numbered group folders.
 - Move older run directories intact, including incomplete runs. Preserve their completion state and keep the newest runs at the root.
 - Include grouped runs in history, baseline selection, artifact retention, and run numbering. Preserve stored result paths and provide path resolution.
+- Explain a dropped language component with a `component-needs-more-evidence` coverage gap. The gap names the language, directory, file count, and the build-manifest or two-source-file threshold.
 
 ### Bugfixes
 
-- Reject the removed `deep` and `strict` names in the configuration, `--stage`, and `--level` with an error that names `complete`. Stored `deep` results stay readable.
 - Return `BLOCKED` when a required planned gate does not run. Omitted advisory gates produce `PASS_WITH_WARNINGS` instead of a clean pass.
 - Preserve mirror file modification times so Cargo can reuse cached build artifacts.
 - Do not forward caller Cargo environment variables into gates. Preserve explicit gate environment settings.
 - Identify the gate, command, and configured limit in timeout diagnostics. Keep existing timeout precedence without a separate build budget.
 - Distinguish unmeasured Sonar coverage from measured zero. Record coverage input availability and warn when configured reports yield no coverage measure.
+- Map each quality profile to one CodeQL language name. Accept the `c-cpp` and `java-kotlin` aliases from GitHub code scanning.
+- Detect Rust unit tests inside source files so the `rust-test` gate applies when a project has no separate test file.
+- Search the shared Ouro tools directory in `ouro doctor` and `ouro tools`.
 
 ### Other
 
 - Document run grouping, configured paths, cache locations, scratch directories, concurrency, and coverage availability.
 - Include run grouping in the embedded `ouro-quality` skill description and usage instructions.
 - Add regression tests for scheduling, mirror cleanup, cache reuse, omitted gates, timeouts, coverage availability, portable paths, and grouped history.
+- Add regression tests for read-only Cargo caches on a fresh root, the shared runner lock, language omissions, chunked mirror copies, and finding occurrence groups.
+- Document the supported languages and hash-checked tool installation in the README. Document the detection threshold, project-defined gates, and missing tool handling in the README and the `ouro-quality` skill.
+- Hash project inputs once per gate batch, stream mirror copies instead of buffering whole files, and index finding occurrences by line. These changes cut repeated work and allocation without changing results.
+
+### Breaking Changes
+
+- Remove the `deep` and `strict` quality levels. Replace `--stage deep` and `--level deep` with `complete`, and delete `strict` settings. Rename `quality.deep` to `quality.complete` and `quality.timeouts.deep` to `quality.timeouts.complete`. Stored `deep` results remain readable.
 
 ## [0.1.4] - 2026-11-03
 
