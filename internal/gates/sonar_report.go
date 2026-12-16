@@ -14,6 +14,8 @@ import (
 
 const (
 	SonarReportSchemaVersion        = 1
+	SonarCoverageConfigured         = "configured"
+	SonarCoverageNotConfigured      = "not_configured"
 	sonarIssuesUnavailableWarning   = "issues unavailable:"
 	sonarHotspotsUnavailableWarning = "security hotspots unavailable:"
 )
@@ -37,7 +39,9 @@ type SonarReport struct {
 	Issues          []SonarIssue           `json:"issues"`
 	Hotspots        []SonarHotspot         `json:"hotspots"`
 	NewCodeCoverage *SonarNewCodeCoverage  `json:"new_code_coverage,omitempty"`
-	Warnings        []string               `json:"warnings"`
+	// CoverageInput records whether Ouro supplied or found a coverage report path.
+	CoverageInput string   `json:"coverage_input,omitempty"`
+	Warnings      []string `json:"warnings"`
 }
 
 type SonarIssue struct {
@@ -280,7 +284,7 @@ func SonarReportMarkdown(report SonarReport) string {
 	sonarReportIssues(&out, report)
 	sonarReportHotspots(&out, report)
 	sonarReportNewCodeCoverage(&out, report.NewCodeCoverage)
-	sonarReportOverallCode(&out, report.OverallCode)
+	sonarReportOverallCode(&out, report, report.OverallCode)
 	sonarReportWarnings(&out, report.Warnings)
 	out.WriteString("## Instructions for the Coding Agent\n\n1. Read each finding and inspect the referenced source before changing it.\n2. Classify each finding as valid, false positive, accepted risk, or already fixed.\n3. Fix valid Security and Reliability findings before Maintainability findings.\n4. Add or update tests for valid bugs and security findings when practical.\n5. Run the relevant formatter, type checker, and tests after each related group of fixes.\n6. Record unresolved findings and the reason they remain.\n")
 	return out.String()
@@ -317,7 +321,7 @@ func sonarReportSummary(out *strings.Builder, report SonarReport) {
 	if sonarReportAnalysisIncomplete(report) || sonarHasWarning(report.Warnings, sonarHotspotsUnavailableWarning) {
 		hotspots = "Unavailable"
 	}
-	fmt.Fprintf(out, "| Quality gate | %s |\n| Bugs | %s |\n| Vulnerabilities | %s |\n| Code smells | %s |\n| Security rating | %s |\n| Reliability rating | %s |\n| Maintainability rating | %s |\n| Security hotspots | %s |\n| Coverage | %s |\n| Line coverage | %s |\n| Branch coverage | %s |\n| Lines to cover | %s |\n| Uncovered lines | %s |\n| Conditions to cover | %s |\n| Uncovered conditions | %s |\n| Duplicated lines | %s |\n| Duplicated line count | %s |\n| Duplicated blocks | %s |\n| Lines of code | %s |\n| Cyclomatic complexity | %s |\n| Cognitive complexity | %s |\n| Exported issues | %s |\n| Exported security hotspots | %s |\n\n", gate, sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Reliability.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Security.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Maintainability.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Security.Rating }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Reliability.Rating }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Maintainability.Rating }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.SecurityHotspots.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Coverage }), sonarRawMetric(overall, "line_coverage", true), sonarRawMetric(overall, "branch_coverage", true), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.LinesToCover }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.UncoveredLines }), sonarRawMetric(overall, "conditions_to_cover", false), sonarRawMetric(overall, "uncovered_conditions", false), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Duplications }), sonarRawMetric(overall, "duplicated_lines", false), sonarRawMetric(overall, "duplicated_blocks", false), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Ncloc }), sonarRawMetric(overall, "complexity", false), sonarRawMetric(overall, "cognitive_complexity", false), issues, hotspots)
+	fmt.Fprintf(out, "| Quality gate | %s |\n| Bugs | %s |\n| Vulnerabilities | %s |\n| Code smells | %s |\n| Security rating | %s |\n| Reliability rating | %s |\n| Maintainability rating | %s |\n| Security hotspots | %s |\n| Coverage | %s |\n| Line coverage | %s |\n| Branch coverage | %s |\n| Lines to cover | %s |\n| Uncovered lines | %s |\n| Conditions to cover | %s |\n| Uncovered conditions | %s |\n| Duplicated lines | %s |\n| Duplicated line count | %s |\n| Duplicated blocks | %s |\n| Lines of code | %s |\n| Cyclomatic complexity | %s |\n| Cognitive complexity | %s |\n| Exported issues | %s |\n| Exported security hotspots | %s |\n\n", gate, sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Reliability.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Security.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Maintainability.Issues }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Security.Rating }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Reliability.Rating }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Maintainability.Rating }), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.SecurityHotspots.Issues }), sonarSummaryCoverage(report, overall, func(value SonarOverallMetrics) *string { return value.Coverage }), sonarSummaryCoverageRaw(report, overall, "line_coverage", true), sonarSummaryCoverageRaw(report, overall, "branch_coverage", true), sonarSummaryCoverage(report, overall, func(value SonarOverallMetrics) *string { return value.LinesToCover }), sonarSummaryCoverage(report, overall, func(value SonarOverallMetrics) *string { return value.UncoveredLines }), sonarRawMetric(overall, "conditions_to_cover", false), sonarRawMetric(overall, "uncovered_conditions", false), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Duplications }), sonarRawMetric(overall, "duplicated_lines", false), sonarRawMetric(overall, "duplicated_blocks", false), sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Ncloc }), sonarRawMetric(overall, "complexity", false), sonarRawMetric(overall, "cognitive_complexity", false), issues, hotspots)
 }
 
 func sonarReportAnalysisIncomplete(report SonarReport) bool {
@@ -352,6 +356,34 @@ func sonarRawMetric(overall *SonarOverallMetrics, key string, percentage bool) s
 		return value + "%"
 	}
 	return sonarMarkdownLine(value)
+}
+
+func sonarSummaryCoverage(report SonarReport, overall *SonarOverallMetrics, selectValue func(SonarOverallMetrics) *string) string {
+	if report.CoverageInput == SonarCoverageNotConfigured {
+		return "Not measured (no coverage report configured)"
+	}
+	return sonarMetric(overall, selectValue)
+}
+
+func sonarSummaryCoverageRaw(report SonarReport, overall *SonarOverallMetrics, key string, percentage bool) string {
+	if report.CoverageInput == SonarCoverageNotConfigured {
+		return "Not measured (no coverage report configured)"
+	}
+	return sonarRawMetric(overall, key, percentage)
+}
+
+func sonarCoverageRawValue(report SonarReport, overall *SonarOverallMetrics, key string, percentage bool) string {
+	if report.CoverageInput == SonarCoverageNotConfigured {
+		return "Not measured (no coverage report configured)"
+	}
+	return sonarRawMetric(overall, key, percentage)
+}
+
+func sonarCoverageValue(report SonarReport, value *string) string {
+	if report.CoverageInput == SonarCoverageNotConfigured {
+		return "Not measured (no coverage report configured)"
+	}
+	return sonarMarkdownValue(sonarPointerValue(value), "Unavailable")
 }
 
 func sonarPointerValue(value *string) string {
@@ -467,7 +499,7 @@ func sonarReportHotspots(out *strings.Builder, report SonarReport) {
 	}
 }
 
-func sonarReportOverallCode(out *strings.Builder, overall *SonarOverallMetrics) {
+func sonarReportOverallCode(out *strings.Builder, report SonarReport, overall *SonarOverallMetrics) {
 	out.WriteString("## Overall Code\n\n| Metric | Value |\n|---|---:|\n")
 	if overall == nil {
 		out.WriteString("| Overall metrics | Unavailable |\n\n")
@@ -477,12 +509,12 @@ func sonarReportOverallCode(out *strings.Builder, overall *SonarOverallMetrics) 
 	fmt.Fprintf(out, "| Security issues | %s |\n", sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Security.Issues }))
 	fmt.Fprintf(out, "| Reliability issues | %s |\n", sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Reliability.Issues }))
 	fmt.Fprintf(out, "| Maintainability issues | %s |\n", sonarMetric(overall, func(value SonarOverallMetrics) *string { return value.Maintainability.Issues }))
-	fmt.Fprintf(out, "| Coverage | %s |\n", sonarMarkdownValue(sonarPointerValue(overall.Coverage), "Unavailable"))
-	fmt.Fprintf(out, "| Line coverage | %s |\n", sonarRawMetric(overall, "line_coverage", true))
-	fmt.Fprintf(out, "| Branch coverage | %s |\n", sonarRawMetric(overall, "branch_coverage", true))
-	fmt.Fprintf(out, "| Covered lines | %s |\n", sonarMarkdownValue(sonarPointerValue(overall.CoveredLines), "Unavailable"))
-	fmt.Fprintf(out, "| Lines to cover | %s |\n", sonarMarkdownValue(sonarPointerValue(overall.LinesToCover), "Unavailable"))
-	fmt.Fprintf(out, "| Uncovered lines | %s |\n", sonarMarkdownValue(sonarPointerValue(overall.UncoveredLines), "Unavailable"))
+	fmt.Fprintf(out, "| Coverage | %s |\n", sonarCoverageValue(report, overall.Coverage))
+	fmt.Fprintf(out, "| Line coverage | %s |\n", sonarCoverageRawValue(report, overall, "line_coverage", true))
+	fmt.Fprintf(out, "| Branch coverage | %s |\n", sonarCoverageRawValue(report, overall, "branch_coverage", true))
+	fmt.Fprintf(out, "| Covered lines | %s |\n", sonarCoverageValue(report, overall.CoveredLines))
+	fmt.Fprintf(out, "| Lines to cover | %s |\n", sonarCoverageValue(report, overall.LinesToCover))
+	fmt.Fprintf(out, "| Uncovered lines | %s |\n", sonarCoverageValue(report, overall.UncoveredLines))
 	fmt.Fprintf(out, "| Conditions to cover | %s |\n", sonarRawMetric(overall, "conditions_to_cover", false))
 	fmt.Fprintf(out, "| Uncovered conditions | %s |\n", sonarRawMetric(overall, "uncovered_conditions", false))
 	fmt.Fprintf(out, "| Duplications | %s |\n", sonarMarkdownValue(sonarPointerValue(overall.Duplications), "Unavailable"))

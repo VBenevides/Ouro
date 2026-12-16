@@ -22,9 +22,9 @@ func checkQualityReadiness(ctx context.Context, options QualityOptions, stages [
 			unavailable[readinessKey(gate.Name, gate.ComponentRoot, gate.Stage)] = gate.Reason
 		}
 	}
-	if sonarSelected && unavailable[readinessKey("sonar", ".", "deep")] == "" {
+	if sonarSelected && unavailable[readinessKey("sonar", ".", "complete")] == "" {
 		if err := gates.CheckSonarReadiness(ctx, options.Root, options.Config.Quality.Sonar, nil); err != nil {
-			unavailable[readinessKey("sonar", ".", "deep")] = err.Error()
+			unavailable[readinessKey("sonar", ".", "complete")] = err.Error()
 		}
 	}
 	printQualityReadiness(options, plan, unavailable)

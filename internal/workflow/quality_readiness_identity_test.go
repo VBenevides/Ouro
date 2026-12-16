@@ -12,11 +12,11 @@ func TestQualityReadinessIsolatesSameNameChecksAcrossStages(t *testing.T) {
 	root := t.TempDir()
 	stages := []qualityStageGates{
 		{selected: []gates.Gate{{Name: "lint", Level: "fast", ComponentRoot: root, Required: true}}},
-		{selected: []gates.Gate{{Name: "lint", Level: "deep", ComponentRoot: "."}}},
+		{selected: []gates.Gate{{Name: "lint", Level: "complete", ComponentRoot: "."}}},
 	}
 	plan := quality.Plan{Gates: []quality.GatePlan{
 		{ID: "fast-lint", Name: "lint", Stage: "fast", ComponentRoot: ".", Applicability: quality.Applicable, Readiness: quality.Missing, Reason: "fast tool missing"},
-		{ID: "deep-lint", Name: "lint", Stage: "deep", ComponentRoot: ".", Applicability: quality.Applicable, Readiness: quality.Ready},
+		{ID: "deep-lint", Name: "lint", Stage: "complete", ComponentRoot: ".", Applicability: quality.Applicable, Readiness: quality.Ready},
 	}}
 	skipped, unavailable := checkQualityReadiness(context.Background(), QualityOptions{Root: root}, stages, plan)
 	if len(skipped) != 1 || skipped[0].Level != "fast" || len(stages[0].selected) != 0 || len(stages[1].selected) != 1 {

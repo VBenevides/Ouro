@@ -148,13 +148,17 @@ func RunSonar(ctx context.Context, root string, cfg config.SonarConfig, runner p
 	if executable == "" {
 		executable = "sonar-scanner"
 	}
+	executable, pathErr := process.ExpandConfiguredPath(executable, root)
+	if pathErr != nil {
+		return SonarOutcome{}, fmt.Errorf("sonar executable path invalid: %w", pathErr)
+	}
 	if client == nil {
 		client = &http.Client{Timeout: sonarHTTPTimeout}
 	}
 	execution := sonarExecution{
 		ctx: operationContext, root: root, cfg: cfg, runner: runner, client: client, mode: mode,
 		executable: executable, declaredOutputs: declaredOutputs, settings: settings,
-		result: Result{Name: "sonar", Level: "deep", Category: "quality", Required: cfg.Required, Command: []string{executable}, StartedAt: time.Now().UTC(), ExitCode: -1, Tool: "sonar"},
+		result: Result{Name: "sonar", Level: "complete", Category: "quality", Required: cfg.Required, Command: []string{executable}, StartedAt: time.Now().UTC(), ExitCode: -1, Tool: "sonar"},
 		report: SonarReport{SchemaVersion: SonarReportSchemaVersion, ReportID: fmt.Sprintf("sonar-%d", time.Now().UnixNano()), GeneratedAt: time.Now().UTC(), ProjectKey: cfg.ProjectKey, ProjectName: cfg.ProjectName, URL: safeSonarURL(cfg.URL), Warnings: []string{}, QualityGate: SonarQualityGateReport{Conditions: []SonarQualityCondition{}}},
 	}
 	execution.branch = ouGit.CurrentBranch(operationContext, root, runner)
@@ -210,7 +214,7 @@ func (e *sonarExecution) run() SonarOutcome {
 }
 
 func (e *sonarExecution) updateInputIdentity() {
-	e.result.InputHash, _ = EffectiveInputHash(e.root, Gate{Name: "sonar", Level: "deep", Category: "quality", Required: e.cfg.Required, Command: []string{e.executable}, Tool: "sonar", DeclaredInputs: map[string]string{"url": e.cfg.URL, "project_key": e.cfg.ProjectKey, "organization": e.cfg.Organization, "settings_path": e.settings.path, "settings_digest": e.settings.digest, "mode": e.cfg.Mode, "branch": e.branch, "executable": e.executable, "token": os.Getenv(e.cfg.TokenEnv)}}, e.result.ProjectSnapshot)
+	e.result.InputHash, _ = EffectiveInputHash(e.root, Gate{Name: "sonar", Level: "complete", Category: "quality", Required: e.cfg.Required, Command: []string{e.executable}, Tool: "sonar", DeclaredInputs: map[string]string{"url": e.cfg.URL, "project_key": e.cfg.ProjectKey, "organization": e.cfg.Organization, "settings_path": e.settings.path, "settings_digest": e.settings.digest, "mode": e.cfg.Mode, "branch": e.branch, "executable": e.executable, "token": os.Getenv(e.cfg.TokenEnv)}}, e.result.ProjectSnapshot)
 	e.result.Fresh = e.result.InputHash != ""
 }
 
@@ -290,11 +294,17 @@ func (e *sonarExecution) scannerConfig() ([]string, string, error) {
 			args = append(args, "-D"+argument.key+"="+argument.value)
 		}
 	}
+	coverageConfigured := e.settingsConfigureCoverage()
 	if _, supplied := e.settings.properties["sonar.go.coverage.reportPaths"]; !supplied && e.cfg.GoCoveragePath != "" {
 		if _, err := os.Stat(e.cfg.GoCoveragePath); err != nil {
 			return nil, "", fmt.Errorf("go coverage report unavailable: %v", err)
 		}
 		args = append(args, "-Dsonar.go.coverage.reportPaths="+e.cfg.GoCoveragePath)
+		coverageConfigured = true
+	}
+	e.report.CoverageInput = SonarCoverageNotConfigured
+	if coverageConfigured {
+		e.report.CoverageInput = SonarCoverageConfigured
 	}
 	token := ""
 	if e.cfg.TokenEnv != "" {
@@ -368,9 +378,14 @@ func (e *sonarExecution) runAnalysis(taskID, token string) SonarOutcome {
 func (e *sonarExecution) collectMetrics(baseURL, token string) bool {
 	metrics, err := sonarMeasures(e.ctx, e.client, baseURL, e.cfg.ProjectKey, e.analysisBranch, token)
 	if err == nil {
-		e.result.Detail += "; " + formatSonarOverallMetrics(e.branch, metrics)
+		e.result.Detail += "; " + e.overallMetricsDetail(metrics)
 		overall := sonarOverallMetricsReport(e.branch, metrics)
 		e.report.OverallCode = &overall
+		if e.report.CoverageInput == SonarCoverageConfigured && overall.Coverage == nil {
+			warning := "coverage report was configured, but Sonar returned no coverage measure; the import is unverified"
+			e.result.Detail += "; " + warning
+			e.report.Warnings = append(e.report.Warnings, warning)
+		}
 		return false
 	}
 	if errors.Is(err, context.Canceled) {
@@ -911,6 +926,20 @@ func redactSonarHotspot(hotspot *SonarHotspot, token, rawURL string) {
 	hotspot.Message = redactSonarDiagnostic(hotspot.Message, token, rawURL)
 	hotspot.Status = boundedSonarField(hotspot.Status)
 	hotspot.VulnerabilityProbability = boundedSonarField(hotspot.VulnerabilityProbability)
+}
+
+// overallMetricsDetail hides coverage values when no coverage report was configured.
+func (e *sonarExecution) overallMetricsDetail(metrics map[string]string) string {
+	if e.report.CoverageInput != SonarCoverageNotConfigured {
+		return formatSonarOverallMetrics(e.branch, metrics)
+	}
+	values := cloneSonarMeasures(metrics)
+	for _, key := range []string{"coverage", "lines_to_cover", "uncovered_lines"} {
+		delete(values, key)
+	}
+	detail := formatSonarOverallMetrics(e.branch, values)
+	detail = strings.Replace(detail, "coverage=N/A", "coverage=not measured (no coverage report configured)", 1)
+	return strings.Replace(detail, "lines-to-cover=N/A, uncovered-lines=N/A", "lines-to-cover=not measured, uncovered-lines=not measured", 1)
 }
 
 func formatSonarOverallMetrics(branch string, values map[string]string) string {

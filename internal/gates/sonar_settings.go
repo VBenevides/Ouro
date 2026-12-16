@@ -15,6 +15,18 @@ import (
 	"github.com/VBenevides/Ouro/internal/config"
 )
 
+func (s sonarSettings) hasCoverageReport() bool {
+	for key, value := range s.properties {
+		lower := strings.ToLower(key)
+		if strings.TrimSpace(value) != "" && strings.HasPrefix(lower, "sonar.") && (strings.Contains(lower, "coverage") || strings.Contains(lower, "lcov")) && (strings.HasSuffix(lower, "reportpaths") || strings.HasSuffix(lower, "xmlreportpaths")) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *sonarExecution) settingsConfigureCoverage() bool { return e.settings.hasCoverageReport() }
+
 type sonarSettings struct {
 	path       string
 	digest     string

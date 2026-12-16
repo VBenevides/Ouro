@@ -110,7 +110,7 @@ func TestGateOutputRedactsConfiguredSecret(t *testing.T) {
 
 func TestGateHelpersClassifyAndSortResults(t *testing.T) {
 	required := true
-	gates, err := FromConfig("deep", t.TempDir(), config.GateList{Commands: []config.GateConfig{
+	gates, err := FromConfig("complete", t.TempDir(), config.GateList{Commands: []config.GateConfig{
 		{Name: "run", Run: "go test ./...", Timeout: "1s"},
 		{Name: "command", Command: []string{"go", "vet"}, Required: &required},
 	}}, config.QualityConfig{})
@@ -132,7 +132,7 @@ func TestGateHelpersClassifyAndSortResults(t *testing.T) {
 }
 
 func TestGateHelpersRejectInvalidConfiguration(t *testing.T) {
-	if _, err := FromConfig("deep", t.TempDir(), config.GateList{Commands: []config.GateConfig{{Name: "bad", Run: "x", Timeout: "invalid"}}}, config.QualityConfig{}); err == nil {
+	if _, err := FromConfig("complete", t.TempDir(), config.GateList{Commands: []config.GateConfig{{Name: "bad", Run: "x", Timeout: "invalid"}}}, config.QualityConfig{}); err == nil {
 		t.Fatal("invalid timeout accepted")
 	}
 	if got := (Executor{}).Run(context.Background(), t.TempDir(), []Gate{{Name: "missing-command"}}, false)[0]; got.Status != Error {
@@ -179,8 +179,8 @@ func TestConfiguredGateTimeoutTerminatesHungProcess(t *testing.T) {
 }
 
 func TestCustomGateTimeoutOverrideAndLevelDefaults(t *testing.T) {
-	for _, level := range []string{"fast", "deep", "strict"} {
-		q := config.QualityConfig{Timeouts: config.QualityTimeouts{Fast: "2s", Deep: "3s", Strict: "4s"}}
+	for _, level := range []string{"fast", "complete"} {
+		q := config.QualityConfig{Timeouts: config.QualityTimeouts{Fast: "2s", Complete: "3s"}}
 		configured, err := FromConfig(level, t.TempDir(), config.GateList{Commands: []config.GateConfig{
 			{Name: "default", Command: []string{"sh", "-c", "exit 0"}},
 			{Name: "override", Command: []string{"sh", "-c", "exit 0"}, Timeout: "1s"},
@@ -208,5 +208,26 @@ func TestGateTimeoutChangesInvalidateFreshness(t *testing.T) {
 	}
 	if before == after {
 		t.Fatal("changed timeout retained stale gate freshness")
+	}
+}
+
+func TestAnalyzerGateHashUsesCompleteLevelAndInvalidatesLegacyResults(t *testing.T) {
+	root := t.TempDir()
+	gate := Gate{Name: "codeql", Level: "complete", Category: "security", Command: []string{"codeql"}, Tool: "codeql"}
+	first, err := EffectiveInputHash(root, gate, "snapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := EffectiveInputHash(root, gate, "snapshot")
+	if err != nil || first != again {
+		t.Fatalf("hash is not stable for one level: %q %q %v", first, again, err)
+	}
+	gate.Level = "deep"
+	legacy, err := EffectiveInputHash(root, gate, "snapshot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy == first {
+		t.Fatal("a result stored under the deep level stayed fresh after the rename")
 	}
 }

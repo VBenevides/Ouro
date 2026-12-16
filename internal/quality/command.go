@@ -90,7 +90,7 @@ func DecodeCommandResult(data []byte) (CommandResult, error) {
 }
 
 func Summarize(result RunResult) string {
-	return fmt.Sprintf(
+	summary := fmt.Sprintf(
 		"%s: required failures=%d, required blocks=%d, advisory warnings=%d, unsupported components=%d, findings new=%d resolved=%d persisting=%d changed=%d stale=%d",
 		result.Status,
 		result.Summary.RequiredFailures,
@@ -103,4 +103,20 @@ func Summarize(result RunResult) string {
 		result.Summary.FindingDeltas.Changed,
 		result.Summary.FindingDeltas.Stale,
 	)
+	planned := make(map[string]GatePlan, len(result.Plan.Gates))
+	for _, gate := range result.Plan.Gates {
+		planned[gate.ID] = gate
+	}
+	for _, gate := range result.Gates {
+		if gate.Required && gate.Status == GateNotRun {
+			plan := planned[gate.ID]
+			reason := plan.Reason
+			if strings.TrimSpace(reason) == "" {
+				reason = "No execution result was recorded"
+			}
+			detail := fmt.Sprintf("%s [%s]: NOT_RUN (%s)", plan.Name, plan.ComponentRoot, reason)
+			summary += "; " + strings.Join(strings.Fields(detail), " ")
+		}
+	}
+	return summary
 }

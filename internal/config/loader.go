@@ -6,10 +6,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+var legacyLevelField = regexp.MustCompile(`field (deep|strict) not found`)
 
 const ConfigRelativePath = ".ouro/config.yaml"
 
@@ -106,6 +109,9 @@ func Load(path string) (Config, error) {
 	decoder := yaml.NewDecoder(file)
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&cfg); err != nil {
+		if legacyLevelField.MatchString(err.Error()) {
+			return Config{}, fmt.Errorf("decode config: the deep and strict quality levels were removed; rename deep to complete and delete strict (%w)", err)
+		}
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
 	var extra any

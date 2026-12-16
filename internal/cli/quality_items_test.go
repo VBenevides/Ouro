@@ -40,8 +40,7 @@ func qualityItemProject(t *testing.T) string {
 	}
 	cfg.Quality.Profile = "fast"
 	cfg.Quality.Fast.Commands = []config.GateConfig{{Name: "Exact-Lint", Command: []string{"missing-item-test-tool"}}}
-	cfg.Quality.Deep.Commands = []config.GateConfig{{Name: "deep-only", Command: []string{"missing-item-test-tool"}}}
-	cfg.Quality.Strict.Commands = []config.GateConfig{{Name: "strict-only", Command: []string{"missing-item-test-tool"}}}
+	cfg.Quality.Complete.Commands = []config.GateConfig{{Name: "complete-only", Command: []string{"missing-item-test-tool"}}}
 	if err := config.Write(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +60,7 @@ func TestQualityBareItemListsAllProjectItems(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Exact-Lint", "deep-only", "strict-only"}
+	want := []string{"Exact-Lint", "complete-only"}
 	if !reflect.DeepEqual(result.Items, want) {
 		t.Fatalf("items = %v, want %v", result.Items, want)
 	}
@@ -81,7 +80,7 @@ func TestQualityBareItemTextAndEmptyValue(t *testing.T) {
 		if code := Run([]string{"quality", "--root", root, flag}, &output, &errors); code != 0 {
 			t.Fatalf("exit %d: %s", code, errors.String())
 		}
-		if got := output.String(); got != "Exact-Lint\ndeep-only\nstrict-only\n" {
+		if got := output.String(); got != "Exact-Lint\ncomplete-only\n" {
 			t.Fatalf("unexpected items: %q", got)
 		}
 	}

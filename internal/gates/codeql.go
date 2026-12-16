@@ -80,10 +80,19 @@ func RunCodeQL(ctx context.Context, root string, cfg config.CodeQLConfig, runner
 	if executable == "" {
 		executable = "codeql"
 	}
+	pathRoot := root
+	if cfg.SourceRoot != "" {
+		pathRoot = cfg.SourceRoot
+	}
+	executable, pathErr := process.ExpandConfiguredPath(executable, pathRoot)
 	base := newCodeQLResult(executable, cfg)
+	if pathErr != nil {
+		base.Status, base.Detail = Error, "CodeQL executable path invalid: "+redact(pathErr.Error())
+		return finishCodeQL(CodeQLOutcome{Result: base, Stage: "tool"}), nil
+	}
 	if snapshot, snapshotErr := snapshotHash(root, declaredOutputs...); snapshotErr == nil {
 		base.ProjectSnapshot = snapshot
-		base.InputHash, _ = EffectiveInputHash(root, Gate{Name: "codeql", Level: "deep", Category: "security", Required: cfg.Required, Command: []string{executable, cfg.Language}, Tool: "codeql", DeclaredInputs: map[string]string{"tool_version": cfg.Version}}, snapshot)
+		base.InputHash, _ = EffectiveInputHash(root, Gate{Name: "codeql", Level: "complete", Category: "security", Required: cfg.Required, Command: []string{executable, cfg.Language}, Tool: "codeql", DeclaredInputs: map[string]string{"tool_version": cfg.Version}}, snapshot)
 		base.Fresh = base.InputHash != ""
 	}
 	if cfg.SHA256 != "" {
@@ -174,7 +183,7 @@ func scannerOperationTimeout(configured string, fallback time.Duration) (time.Du
 }
 
 func newCodeQLResult(executable string, cfg config.CodeQLConfig) Result {
-	return Result{Name: "codeql", Level: "deep", Category: "security", Required: cfg.Required, Command: []string{executable}, StartedAt: time.Now().UTC(), ExitCode: -1, Language: cfg.Language, Tool: "codeql"}
+	return Result{Name: "codeql", Level: "complete", Category: "security", Required: cfg.Required, Command: []string{executable}, StartedAt: time.Now().UTC(), ExitCode: -1, Language: cfg.Language, Tool: "codeql"}
 }
 
 func finishCodeQL(outcome CodeQLOutcome) CodeQLOutcome {
@@ -213,7 +222,7 @@ func codeQLVersion(ctx context.Context, root string, cfg config.CodeQLConfig, ex
 		version = version[:256]
 	}
 	base.ToolVersion = version
-	base.InputHash, _ = EffectiveInputHash(root, Gate{Name: "codeql", Level: "deep", Category: "security", Required: cfg.Required, Command: []string{executable, cfg.Language}, Tool: "codeql", DeclaredInputs: map[string]string{"tool_version": version}}, base.ProjectSnapshot)
+	base.InputHash, _ = EffectiveInputHash(root, Gate{Name: "codeql", Level: "complete", Category: "security", Required: cfg.Required, Command: []string{executable, cfg.Language}, Tool: "codeql", DeclaredInputs: map[string]string{"tool_version": version}}, base.ProjectSnapshot)
 	base.Fresh = base.InputHash != ""
 	if cfg.Version != "" && !strings.Contains(version, cfg.Version) {
 		base.Status = Error

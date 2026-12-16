@@ -1,6 +1,6 @@
 # Ouro
 
-Release version: **0.1.4**. `VERSION` is embedded in the executable at build time.
+Release version: **0.2.0**. `VERSION` is embedded in the executable at build time.
 
 Ouro is a deterministic quality-gate runner for an existing Git repository. It
 runs configured checks, stores immutable per-run evidence, and returns a
@@ -12,8 +12,9 @@ models, providers, agent sessions, or nested harnesses.
 - Git, and an existing Git repository to check.
 - Go, to install or update Ouro from source. The version in `go.mod` is the minimum.
 - `make`, only for `make install`.
-- Optional analyzers: `golangci-lint`, `govulncheck`, CodeQL, and SonarQube.
-  Ouro never installs them during a quality run.
+- Optional analyzers: `golangci-lint`, `govulncheck`, `ruff`, `gremlins`, `pip-audit`, CodeQL, and SonarQube.
+  Ouro installs its pinned analyzers only with the explicit `--install-missing` flag.
+  It never installs CodeQL or SonarQube.
 
 ## Install
 
@@ -81,11 +82,115 @@ go run ./cmd/ouro doctor
 
 `ouro init` detects language components and external tools. It selects the `fast`
 quality profile by default, even when CodeQL or SonarQube is available. Use
-`ouro init --level fast|deep|strict` to choose explicitly. It enables
+`ouro init --level fast|complete` to choose explicitly. It enables
 CodeQL when `codeql` is installed and SonarQube when `SONAR_HOST_URL` and
 `SONAR_TOKEN` are available. Use `ouro init --force` to refresh an existing
 configuration after these inputs change. Quality configuration is stored in
 `.ouro/config.yaml`.
+
+### Languages
+
+Ouro supports the following languages. It adds gates only for languages it finds
+in the project. Ouro also skips a gate when the project does not configure the
+tool that the gate needs.
+
+| Language | Detected from | Notes |
+| --- | --- | --- |
+| Go | `go.mod`, `go.work`, `.go` files | None. |
+| Rust | `Cargo.toml`, `Cargo.lock`, `.rs` files | Unit tests inside `.rs` files count as test evidence for `rust-test`. |
+| Python | `pyproject.toml`, `requirements.txt`, `setup.py`, `setup.cfg`, `.py` files | `python-typecheck` uses Pyright when configured, otherwise Mypy. |
+| JavaScript | `package.json`, `.js`, `.jsx`, `.mjs`, `.cjs` files | Prettier and ESLint run by default. Biome replaces both when configured. |
+| TypeScript | `tsconfig.json`, `.ts`, `.tsx` files | `typescript-typecheck` runs only when `tsconfig.json` exists. |
+| C | `.c` and `.h` files | `CMakeLists.txt` or `meson.build` groups the sources. `clang-tidy` needs `compile_commands.json`. `clang-format` needs `.clang-format`. |
+| C++ | `.cc`, `.cpp`, `.cxx`, `.hpp`, `.h` files | A `.h` file counts as C++ when the component has C++ sources. `CMakeLists.txt` or `meson.build` groups the sources. Tests use a CMake workflow preset. |
+| C# | `.cs`, `.csproj`, `.sln` | Ouro targets the single solution or project in the folder. Two solutions in one folder skip the gates. |
+| Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present and also reads `build.gradle.kts`. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
+
+Ouro creates a component from a supported project manifest or from at least two
+source files of the same language. One source file without a manifest is a stray
+file and does not create a component. A `CMakeLists.txt` or `meson.build` file
+groups source files but does not create a component by itself. For C and C++,
+`compile_commands.json` is not detection evidence: the `c-tidy` and `cpp-tidy`
+gates use it only after the component exists. When no component is detected,
+`--plan` reports `no-language-components` and, for each source set below this
+threshold, `component-needs-more-evidence` with the language, root, and file
+count. Kotlin and Ruby sources are reported as unsupported profiles.
+
+### Missing tools
+
+Before `ouro quality` runs any gate, it checks that each tool for a detected language
+exists. If a tool is missing, Ouro exits with exit code 10 and runs nothing. The
+message lists each missing tool and names two options:
+
+- `--skip-missing` runs the gates that can run. A skipped required gate gives `BLOCKED`.
+- `--install-missing` installs the missing tools that Ouro can install, then runs.
+
+Use only one of the two flags. Together they give exit code 2. `--plan` and `--item`
+never install. Exit code 1 means a gate failed. Exit code 2 means a usage error.
+
+Ouro looks for a tool in this order:
+
+1. The explicit path in the gate command or its override.
+2. `PATH`.
+3. `~/.ouro/tools`, then `<project>/.ouro/tools`.
+
+`--install-missing` installs into `~/.ouro/tools`, so every project shares one copy.
+If Ouro cannot write there, for example in a sandbox, it installs into
+`<project>/.ouro/tools`. Set `OURO_HOME` to use another shared directory. A tool on
+`PATH` always wins over an installed copy.
+
+Ouro installs pinned versions. `golangci-lint`, `ruff`, and `gremlins` come as
+release archives. Ouro downloads each archive over HTTPS and checks its SHA-256
+against [`internal/provision/tools.lock.json`](internal/provision/tools.lock.json).
+A mismatch stops the install and leaves no file. `govulncheck` builds from source
+with `go`, and `pip-audit` installs with `python3`.
+Ouro does not install language toolchains, build tools such as `mvn` or
+`gradle`, other analyzers such as `cppcheck` or `clang-tidy`, project
+dependencies, CodeQL, or Sonar. You configure them yourself.
+
+### Gates by level
+
+`complete` runs every `fast` gate and then the gates below. Each gate belongs to one level.
+A full mutation run happens only in `complete`. Mutation gates are advisory.
+A language with no standard race tool has no race gate.
+
+| Language | `fast` | `complete` only |
+| --- | --- | --- |
+| Go | `go-format`, `go-vet`, `go-lint`, `go-test`, `go-race` | `go-vulncheck`, `go-mutation` (Gremlins, needs `.gremlins.yaml`) |
+| Rust | `rust-format`, `rust-check`, `rust-clippy`, `rust-test` | `rust-dependency-audit`, `rust-mutation` |
+| Python | `python-format`, `python-ruff`, `python-typecheck`, `python-test` | `python-dependency-audit`, `python-mutation` |
+| JavaScript, TypeScript | `javascript-format`, `javascript-lint`, `javascript-test`, `typescript-format`, `typescript-lint`, `typescript-test`, `typescript-typecheck` | `javascript-dependency-audit`, `javascript-mutation`, `typescript-dependency-audit`, `typescript-mutation` |
+| C, C++ | `c-format`, `c-lint`, `c-tidy`, `c-test`, `cpp-format`, `cpp-lint`, `cpp-tidy`, `cpp-test` | None |
+| C# | `csharp-format`, `csharp-build`, `csharp-test` | `csharp-dependency-audit`, `csharp-mutation` |
+| Java | `java-format`, `java-build`, `java-checkstyle`, `java-pmd`, `java-spotbugs`, `java-test` | `java-dependency-audit`, `java-mutation` |
+
+CodeQL and Sonar run in `complete`. You configure both yourself. Ouro never installs them.
+
+Ouro maps each quality profile to one CodeQL language name. C and C++ use `cpp`,
+C# uses `csharp`, Java uses `java`, TypeScript uses `javascript`, and Go and
+Python use their own names. The `c-cpp` and `java-kotlin` aliases are accepted.
+
+### Project-defined gates
+
+When the repository has no standard build or Ouro does not model the tool, add a
+generic gate under the stage list in `.ouro/config.yaml`:
+
+```yaml
+quality:
+  fast:
+    commands:
+      - name: c-syntax
+        command: ["gcc", "-fsyntax-only", "hello.c"]
+        required: true
+        timeout: 2m
+```
+
+The key is `commands`. Each item takes `name`, `command` (or `run`), and optional
+`required`, `timeout`, `mode`, and `category`. Generic gates appear in `--plan`
+and run even when no language component is detected, so a project without a
+standard build can still have a deterministic check. Configure them only to run
+the checks the project really needs. Do not use them to bypass, weaken, or hide
+existing gates.
 
 `ouro quality --plan` reports discovered components, selected checks,
 requirements, executable readiness, omissions, and unsupported languages. It
@@ -100,14 +205,14 @@ Use an exact name from that list, including case; aliases are not supported:
 Repeat `--item` or separate exact names with commas to select multiple checks,
 for example `ouro quality --item codeql,go-lint`. Items must be enabled by the
 repository configuration and included in the selected execution stage; use
-`--stage deep` for CodeQL or SonarQube when needed.
+`--stage complete` for CodeQL or SonarQube when needed.
 Combine a named selection with `--plan` to inspect only selected items.
 A targeted pass applies only to those checks, not to the full quality profile.
 
-Before every quality execution (`fast`, `deep`, or `strict`), Ouro reports
+Before every quality execution (`fast` or `complete`), Ouro reports
 prerequisite readiness for all selected language-specific and configured checks.
 For missing executables, it instructs you to install the tool and run quality
-again. Deep and strict runs also make bounded, read-only Sonar endpoint and
+again. Complete runs also make bounded, read-only Sonar endpoint and
 authentication requests when Sonar is selected. Unavailable checks are skipped
 with diagnostic reasons while available checks continue;
 required unavailable checks still block a pass. JSON execution writes readiness
@@ -183,13 +288,15 @@ and [CodeQL command reference](https://docs.github.com/en/code-security/referenc
 
 ## Run quality
 
-`fast`, `deep`, and `strict` are cumulative profiles. Without `--stage`, Ouro
-uses `quality.profile` or `fast`:
+`fast` and `complete` are the two quality levels. The `complete` level includes
+the `fast` gates. Ouro rejects the removed `deep` and `strict` names with an
+error. Rename `deep` to `complete` and delete `strict` in `.ouro/config.yaml`.
+Without `--stage`, Ouro uses `quality.profile` or `fast`:
 
 ```sh
 go run ./cmd/ouro quality --root "$PWD" --json
 go run ./cmd/ouro quality --stage fast --json
-go run ./cmd/ouro quality --stage strict --run-id release-check --json
+go run ./cmd/ouro quality --stage complete --run-id release-check --json
 ```
 
 Every execution creates an immutable folder under `.ouro/runs/<run-id>-.../`.
@@ -205,12 +312,98 @@ Artifact writers use these locations:
 - Scanner integrations keep shared state under `.ouro/quality/`.
 - Agent shell commands control their own redirections. CLI storage rules cannot constrain those commands.
 
+### Execution resources and caches
+
+Configure resource limits in `.ouro/config.yaml`:
+
+```yaml
+quality:
+  max_parallel_gates: 2
+  scratch_dir: /path/to/existing/scratch
+```
+
+`quality.max_parallel_gates` must be a positive integer when set.
+It limits parallel stages and does not make sequential stages parallel.
+Without this setting, stages with Rust gates run one gate at a time.
+Other parallel stages keep their existing concurrency.
+
+`quality.scratch_dir` selects the parent directory for isolated input mirrors.
+The directory must exist and be writable. Relative paths resolve from the project root.
+If omitted, Ouro uses the operating system temporary directory.
+A creation failure stops preparation instead of falling back to another directory.
+At quality start, Ouro recovers abandoned mirrors only when their recorded owner process is proven ended.
+Recovery checks the selected scratch directory and reports bytes freed.
+Platforms without an owner-liveness check preserve owned mirrors.
+
+Cargo gates reuse `.ouro/quality/target` in the source project rather than a temporary mirror target.
+An explicit gate `CARGO_TARGET_DIR` must be absolute.
+Caller Cargo environment variables are not forwarded into gates. Explicit gate environment settings remain effective.
+Mirror copies preserve file modification times for build-cache reuse.
+
+Managed `cargo audit` gates share `.ouro/quality/advisory-db`.
+Ouro fetches the database once before the audits, then runs them with `--no-fetch`.
+An explicit `--db` remains under user control.
+An explicit `--no-fetch` requires an existing shared database.
+
+Cold and warm builds use the same configured gate timeout.
+Use `quality.timeouts` or the gate's `timeout` to adjust the limit.
+Timeout diagnostics identify the gate, command, and configured limit.
+
+### Coverage availability
+
+Sonar reports record `coverage_input` as `configured` or `not_configured`.
+Without a configured report, coverage displays as `Not measured`, even if Sonar returns zero.
+A configured report with a zero measure still displays measured zero.
+If Sonar returns no coverage measure for a configured report, Ouro warns that the import is unverified.
+These availability statements do not change the server's quality-gate decision.
+
+### Group old runs
+
+Run `ouro runs group [--root PATH] [--size 10] [--keep 2] [--dry-run]` to move
+older runs into folders such as `.ouro/runs/runs-001_010/`.
+
+- A group moves when every run number in its window exists, regardless of completion state.
+- Ouro moves each directory intact. Incomplete runs remain incomplete after the move.
+- The newest `--keep` runs stay at the root of `.ouro/runs`. A group with one of them stays whole.
+- Duplicate run numbers and occupied destinations stop the command before any move.
+- `--dry-run` lists the moves and changes nothing. A repeated call moves nothing more.
+- Stored paths in `result.json` do not change. Ouro finds a grouped run by its run ID.
+- Run history, baseline selection, `keep_artifacts_window`, and new run numbers include grouped runs.
+- An interrupted command leaves every run readable. Run it again to finish.
+- Group folder names use at least three digits and grow with the run number, for example `runs-0991_1000`.
+
+Preview grouping before applying it:
+
+```sh
+ouro runs group --root "$PWD" --dry-run
+ouro runs group --root "$PWD"
+```
+
+Do not group runs while quality executions are active.
+Do not run multiple grouping commands concurrently.
+After grouping, inspect moved artifacts inside their group folders instead of assuming old paths still exist.
+
 Loose files from earlier sessions do not identify their writer. Check command
 history before assigning ownership or moving files.
 
 `PASS` and `PASS_WITH_WARNINGS` exit 0. `FAIL`, `BLOCKED`, `NOT_CONFIGURED`,
 `STALE`, `ERROR`, and `CANCELLED` exit 1. Advisory failures remain visible as
 warnings and are not clean passes.
+A required planned gate that does not run produces `BLOCKED`.
+An omitted advisory gate produces `PASS_WITH_WARNINGS`. Reports include omission reasons.
+
+### Configured paths
+
+Ouro expands a path only in these fields:
+
+- The first word of a gate command, and the `quality.codeql.executable` and `quality.sonar.executable` values.
+- The value of `--file` in a `cargo audit` gate command.
+
+Three forms work, and only at the start of the value: `~`, `$HOME`, and `${ROOT}`.
+`${ROOT}` is the project mirror during a gate run, so a lock file stays inside the mirror.
+A relative `--file` value also resolves inside the mirror.
+Ouro does not use a shell. A path with spaces stays one argument.
+An unset home directory or any other `$` or `~` form stops the gate with an error that names the value.
 
 ## External tools and services
 
@@ -267,3 +460,9 @@ Hosts that do not support that field ignore it. After you edit the file, rebuild
 go test ./...
 go vet ./...
 ```
+
+### Refresh the pinned tools
+
+The maintainer runs `local/update-dependencies.sh` to read the latest releases and rewrite
+`tools.lock.json`. The script needs `curl` and `jq`. It writes the file only when it finds
+every hash. Review the diff and commit the lock file.

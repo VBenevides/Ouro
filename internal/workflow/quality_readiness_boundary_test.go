@@ -14,8 +14,8 @@ import (
 func TestReadinessSkipsUnavailableAnalyzers(t *testing.T) {
 	options := QualityOptions{Config: config.Config{}}
 	execution := qualityExecution{unavailable: map[string]string{
-		readinessKey("codeql", ".", "deep"): "install codeql",
-		readinessKey("sonar", ".", "deep"):  "install sonar-scanner",
+		readinessKey("codeql", ".", "complete"): "install codeql",
+		readinessKey("sonar", ".", "complete"):  "install sonar-scanner",
 	}}
 	if err := runCodeQLQuality(context.Background(), options, nil, &execution); err != nil {
 		t.Fatal(err)
@@ -45,9 +45,9 @@ func TestReadinessRecordsSonarPrerequisiteFailure(t *testing.T) {
 	t.Setenv("MISSING_SONAR_READINESS_TOKEN", "")
 	options := QualityOptions{Root: t.TempDir()}
 	options.Config.Quality.Sonar = config.SonarConfig{Mode: "managed-local", URL: "http://localhost:9000", TokenEnv: "MISSING_SONAR_READINESS_TOKEN"}
-	plan := quality.Plan{Gates: []quality.GatePlan{{Name: "sonar", Stage: "deep", ComponentRoot: ".", Applicability: quality.Applicable, Readiness: quality.Ready}}}
+	plan := quality.Plan{Gates: []quality.GatePlan{{Name: "sonar", Stage: "complete", ComponentRoot: ".", Applicability: quality.Applicable, Readiness: quality.Ready}}}
 	_, unavailable := checkQualityReadiness(context.Background(), options, nil, plan)
-	if !strings.Contains(unavailable[readinessKey("sonar", ".", "deep")], "environment variable is empty") {
+	if !strings.Contains(unavailable[readinessKey("sonar", ".", "complete")], "environment variable is empty") {
 		t.Fatalf("missing Sonar failure: %+v", unavailable)
 	}
 }

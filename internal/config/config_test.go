@@ -33,7 +33,7 @@ func TestEffectiveQualityPolicyUsesNewDefaultsAndPreservesV1(t *testing.T) {
 
 func TestQualityProfileValidates(t *testing.T) {
 	cfg := Default(t.TempDir())
-	for _, profile := range []string{"fast", "deep", "strict"} {
+	for _, profile := range []string{"fast", "complete"} {
 		cfg.Quality.Profile = profile
 		if err := cfg.Validate(); err != nil {
 			t.Fatalf("quality profile %q rejected: %v", profile, err)
@@ -276,7 +276,7 @@ func TestLoadDefaultsMissingTimeoutsAndPreservesOverrides(t *testing.T) {
 			cfg.Quality.SchemaVersion = 0
 			cfg.Quality.PolicyMode = ""
 		}
-		cfg.Quality.Timeouts = QualityTimeouts{Deep: "7s"}
+		cfg.Quality.Timeouts = QualityTimeouts{Complete: "7s"}
 		cfg.Quality.CodeQL.Timeout = ""
 		cfg.Quality.Sonar.Timeout = ""
 		// Marshal directly to represent existing configurations without defaults.
@@ -292,7 +292,7 @@ func TestLoadDefaultsMissingTimeoutsAndPreservesOverrides(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if loaded.Quality.TimeoutForLevel("fast") != 5*time.Minute || loaded.Quality.TimeoutForLevel("deep") != 7*time.Second || loaded.Quality.TimeoutForLevel("strict") != 15*time.Minute || loaded.Quality.CodeQL.Timeout != "15m" || loaded.Quality.Sonar.Timeout != "15m" {
+		if loaded.Quality.TimeoutForLevel("fast") != 5*time.Minute || loaded.Quality.TimeoutForLevel("complete") != 7*time.Second || loaded.Quality.CodeQL.Timeout != "15m" || loaded.Quality.Sonar.Timeout != "15m" {
 			t.Fatalf("version %d defaults/overrides: %+v", version, loaded.Quality)
 		}
 	}
@@ -300,15 +300,13 @@ func TestLoadDefaultsMissingTimeoutsAndPreservesOverrides(t *testing.T) {
 
 func TestValidateRejectsInvalidTimeoutSettings(t *testing.T) {
 	for _, value := range []string{"invalid", "0s", "-1s", "999999999999999h"} {
-		for _, field := range []string{"fast", "deep", "strict", "codeql", "sonar", "language"} {
+		for _, field := range []string{"fast", "complete", "codeql", "sonar", "language"} {
 			cfg := Default(t.TempDir())
 			switch field {
 			case "fast":
 				cfg.Quality.Timeouts.Fast = value
-			case "deep":
-				cfg.Quality.Timeouts.Deep = value
-			case "strict":
-				cfg.Quality.Timeouts.Strict = value
+			case "complete":
+				cfg.Quality.Timeouts.Complete = value
 			case "codeql":
 				cfg.Quality.CodeQL.Timeout = value
 			case "sonar":
@@ -320,5 +318,50 @@ func TestValidateRejectsInvalidTimeoutSettings(t *testing.T) {
 				t.Fatalf("%s accepted invalid timeout %q", field, value)
 			}
 		}
+	}
+}
+
+func writeRawConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("version: 2\nproject:\n  name: demo\nworkflow:\n  default_profile: full\n  max_iterations: 20\n  max_spec_revisions: 5\nquality:\n"+body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLoadRejectsRemovedLevelNamesWithAHardError(t *testing.T) {
+	for name, body := range map[string]string{
+		"deep profile":     "  profile: deep\n",
+		"strict profile":   "  profile: strict\n",
+		"deep gate list":   "  deep:\n    commands:\n      - name: audit\n        command: [\"true\"]\n",
+		"strict gate list": "  strict:\n    commands:\n      - name: mutate\n        command: [\"true\"]\n",
+		"deep timeout":     "  timeouts:\n    deep: 5m\n",
+		"strict timeout":   "  timeouts:\n    strict: 5m\n",
+	} {
+		_, err := Load(writeRawConfig(t, body))
+		if err == nil || !strings.Contains(err.Error(), "complete") {
+			t.Fatalf("%s: err=%v, want a hard error that names complete", name, err)
+		}
+	}
+}
+
+func TestLoadRejectsRemovedLanguageLevel(t *testing.T) {
+	for _, level := range []string{"deep", "strict"} {
+		cfg := Default(t.TempDir())
+		cfg.Languages = map[string]LanguageConfig{"go": {Mode: "enabled", Level: level}}
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "complete") {
+			t.Fatalf("language level %q: err=%v", level, err)
+		}
+	}
+}
+
+func TestLoadAcceptsCompleteGateListAndTimeout(t *testing.T) {
+	cfg, err := Load(writeRawConfig(t, "  schema_version: 1\n  policy_mode: new_defaults\n  profile: complete\n  timeouts:\n    complete: 7s\n  complete:\n    commands:\n      - name: audit\n        command: [\"true\"]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Quality.Profile != "complete" || len(cfg.Quality.Complete.Commands) != 1 || cfg.Quality.TimeoutForLevel("complete") != 7*time.Second {
+		t.Fatalf("complete settings were not loaded: %+v", cfg.Quality)
 	}
 }

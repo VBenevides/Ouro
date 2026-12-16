@@ -31,7 +31,14 @@ func QualityRunDirectory(root, runID string) string {
 	if !safeRunID(runID) {
 		return ""
 	}
-	return filepath.Join(root, qualityRunsRelativePath, runID)
+	direct := filepath.Join(root, qualityRunsRelativePath, runID)
+	if _, err := os.Lstat(direct); err == nil {
+		return direct
+	}
+	if grouped := groupedRunDirectory(root, runID); grouped != "" {
+		return grouped
+	}
+	return direct
 }
 
 func QualityRunResultPath(root, runID string) string {
@@ -152,6 +159,12 @@ func ReserveRunID(root, runID string) error {
 	if path == "" {
 		return errors.New("quality result path requires a safe run ID")
 	}
+	if isRunGroupName(runID) {
+		return fmt.Errorf("quality run ID %q is reserved for run group folders", runID)
+	}
+	if groupedRunDirectory(canonical, runID) != "" {
+		return fmt.Errorf("quality run ID %q already exists in a run group", runID)
+	}
 	parent := filepath.Dir(path)
 	if err := verifyQualityRunPath(canonical, parent); err != nil {
 		return err
@@ -230,9 +243,9 @@ func AllocateRunID(root, label string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read quality runs directory: %w", err)
 	}
-	next := 1
+	next := highestGroupedRunNumber(runsRoot) + 1
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || isRunGroupName(entry.Name()) {
 			continue
 		}
 		prefix := entry.Name()
@@ -562,7 +575,7 @@ func loadLatestRunResult(root, excludeRunID string, baselineOnly bool) (RunResul
 	if err != nil {
 		return RunResult{}, false, err
 	}
-	ids, err := qualityHistoryRunIDs(entries, excludeRunID)
+	ids, err := qualityHistoryRunIDs(canonical, entries, excludeRunID)
 	if err != nil {
 		return RunResult{}, false, err
 	}
@@ -595,18 +608,40 @@ func readQualityHistoryEntries(canonical string) ([]os.FileInfo, error) {
 	return entries, nil
 }
 
-func qualityHistoryRunIDs(entries []os.FileInfo, excludeRunID string) ([]string, error) {
+// qualityHistoryRunIDs lists runs at the root of .ouro/runs and inside run group folders.
+func qualityHistoryRunIDs(canonical string, entries []os.FileInfo, excludeRunID string) ([]string, error) {
 	ids := make([]string, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
 	historyNameBytes := 0
+	add := func(name string) error {
+		if name == excludeRunID || !safeRunID(name) || seen[name] {
+			return nil
+		}
+		historyNameBytes += len(name)
+		if historyNameBytes > qualityMaxHistoryNameBytes {
+			return fmt.Errorf("quality history names exceed %d bytes", qualityMaxHistoryNameBytes)
+		}
+		seen[name] = true
+		ids = append(ids, name)
+		return nil
+	}
 	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == excludeRunID || !safeRunID(entry.Name()) {
+		if !entry.IsDir() || isRunGroupName(entry.Name()) {
 			continue
 		}
-		historyNameBytes += len(entry.Name())
-		if historyNameBytes > qualityMaxHistoryNameBytes {
-			return nil, fmt.Errorf("quality history names exceed %d bytes", qualityMaxHistoryNameBytes)
+		if err := add(entry.Name()); err != nil {
+			return nil, err
 		}
-		ids = append(ids, entry.Name())
+	}
+	budget := qualityMaxHistoryEntries - len(entries)
+	grouped, err := groupedRunIDs(canonical, &budget)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range grouped {
+		if err := add(name); err != nil {
+			return nil, err
+		}
 	}
 	sort.Strings(ids)
 	return ids, nil

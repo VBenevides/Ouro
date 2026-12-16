@@ -85,6 +85,13 @@ type Executor struct {
 	WorkRoot string
 	// LogDir is a run-scoped directory under root/.ouro/runs.
 	LogDir string
+	// MaxParallel bounds active gates. Zero keeps legacy concurrency except for Rust.
+	MaxParallel int
+	// ProjectSnapshot reuses one project input hash for every gate in this Run.
+	// Set it only when root cannot change for the duration of the call, because
+	// a stale value marks results fresh against the wrong inputs.
+	ProjectSnapshot string
+	advisory        *advisoryState
 }
 
 func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel bool, declaredOutputs ...string) []Result {
@@ -92,12 +99,33 @@ func (e Executor) Run(ctx context.Context, root string, gates []Gate, parallel b
 		ctx = context.Background()
 	}
 	results := make([]Result, len(gates))
-	if parallel {
-		var wg sync.WaitGroup
-		for i := range gates {
-			wg.Add(1)
-			go func(i int) { defer wg.Done(); results[i] = e.run(ctx, root, gates[i], declaredOutputs) }(i)
+	e.advisory = e.prepareAdvisoryDatabase(ctx, root, gates)
+	limit := e.MaxParallel
+	if limit <= 0 {
+		limit = len(gates)
+		for _, gate := range gates {
+			if gate.Language == "rust" {
+				limit = 1
+				break
+			}
 		}
+	}
+	if parallel && limit > 1 {
+		var wg sync.WaitGroup
+		queue := make(chan int)
+		for worker := 0; worker < limit && worker < len(gates); worker++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range queue {
+					results[i] = e.run(ctx, root, gates[i], declaredOutputs)
+				}
+			}()
+		}
+		for i := range gates {
+			queue <- i
+		}
+		close(queue)
 		wg.Wait()
 	} else {
 		for i := range gates {
@@ -111,6 +139,10 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 	started := time.Now().UTC()
 	result := Result{Name: gate.Name, Level: gate.Level, Category: gate.Category, Required: gate.Required, Command: append([]string(nil), gate.Command...), StartedAt: started, ExitCode: -1, Tool: gate.Tool, Language: gate.Language, Profile: gate.Profile, ProfileVersion: gate.ProfileVersion, ComponentRoot: gate.ComponentRoot}
 	finish := func() Result { result.FinishedAt = time.Now().UTC(); return result }
+	if ctx.Err() != nil {
+		result.Status, result.Detail = Cancelled, "process cancelled before gate start"
+		return finish()
+	}
 	if err := validateGateExecution(gate); err != "" {
 		result.Status, result.Detail, result.Fresh = Error, err, false
 		return finish()
@@ -125,10 +157,13 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 		gate.Command = append([]string(nil), gate.Command...)
 		gate.Command[0] = local
 	}
-	projectSnapshot, err := snapshotHash(root, declaredOutputs...)
-	if err != nil {
-		result.Status, result.Detail = Error, "quality input snapshot failed: "+err.Error()
-		return finish()
+	projectSnapshot := e.ProjectSnapshot
+	if projectSnapshot == "" {
+		projectSnapshot, err = snapshotHash(root, declaredOutputs...)
+		if err != nil {
+			result.Status, result.Detail = Error, "quality input snapshot failed: "+err.Error()
+			return finish()
+		}
 	}
 	result.ProjectSnapshot = projectSnapshot
 	result.InputHash, err = EffectiveInputHash(root, gate, result.ProjectSnapshot)
@@ -145,7 +180,31 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 	if gate.Timeout <= 0 {
 		gate.Timeout = (config.QualityConfig{}).TimeoutForLevel(gate.Level)
 	}
-	command := process.Command{Executable: gate.Command[0], Args: gate.Command[1:], Label: "gate " + gate.Name, Dir: dir, Environment: gateEnvironment(gate.Environment), ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
+	environment := gateEnvironment(gate.Environment)
+	if err := prepareCargoTarget(root, gate, environment); err != nil {
+		result.Status, result.Detail = Error, redactGateOutput(err.Error(), gate)
+		return finish()
+	}
+	expansionRoot := root
+	if e.WorkRoot != "" {
+		expansionRoot = e.WorkRoot
+	}
+	expanded, err := expandGateCommand(gate, expansionRoot)
+	if err != nil {
+		result.Status, result.Detail = Error, "resolve configured path: "+redactGateOutput(err.Error(), gate)
+		return finish()
+	}
+	command := process.Command{Executable: expanded[0], Args: expanded[1:], Label: "gate " + gate.Name, Dir: dir, Environment: environment, ClearEnv: true, Timeout: gate.Timeout, Progress: e.Progress}
+	if managedAdvisoryGate(gate) && e.advisory != nil {
+		if e.advisory.err != "" {
+			result.Status, result.Detail = Error, e.advisory.err
+			if strings.Contains(e.advisory.err, "cancelled") {
+				result.Status = Cancelled
+			}
+			return finish()
+		}
+		command.Args = advisoryCommandArguments(command.Args, e.advisory.database)
+	}
 	if local != "" && e.WorkRoot != "" {
 		relative, _ := filepath.Rel(root, local)
 		command.Executable = filepath.Join(e.WorkRoot, relative)
@@ -159,6 +218,9 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 	result.OutputTruncated = processResult.StdoutTruncated || processResult.StderrTruncated
 	result.Detail = redactGateOutput(processResult.Err, gate)
 	result.Status, result.Detail = classifyGateResult(processResult, gate)
+	if processResult.Status == process.StatusTimeout {
+		result.Detail = redactGateOutput(fmt.Sprintf("process timed out: command %q exceeded the configured %s limit for gate %s", filepath.Base(command.Executable), gate.Timeout, gate.Name), gate)
+	}
 	finishGateLogs(outputs, processResult, &result, logErr)
 	return finish()
 }
@@ -412,4 +474,34 @@ func Existing(path string) bool {
 		return err == nil
 	}
 	return false
+}
+
+// expandGateCommand expands the executable and any cargo audit --file value.
+// root is the directory where the gate runs, so ${ROOT} stays inside a mirror.
+func expandGateCommand(gate Gate, root string) ([]string, error) {
+	command := append([]string(nil), gate.Command...)
+	executable, err := process.ExpandConfiguredPath(command[0], root)
+	if err != nil {
+		return nil, err
+	}
+	command[0] = executable
+	if !isCargoAudit(gate) {
+		return command, nil
+	}
+	for i := 1; i < len(command); i++ {
+		switch {
+		case command[i] == "--file" && i+1 < len(command):
+			if command[i+1], err = process.ExpandConfiguredPath(command[i+1], root); err != nil {
+				return nil, err
+			}
+			i++
+		case strings.HasPrefix(command[i], "--file="):
+			value, err := process.ExpandConfiguredPath(strings.TrimPrefix(command[i], "--file="), root)
+			if err != nil {
+				return nil, err
+			}
+			command[i] = "--file=" + value
+		}
+	}
+	return command, nil
 }

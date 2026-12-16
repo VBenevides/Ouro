@@ -57,12 +57,12 @@ type QualityCheckReport struct {
 	FinishedAt        time.Time         `json:"finished_at"`
 }
 
-func (r QualityReport) ValidateDeep() error {
+func (r QualityReport) ValidateComplete() error {
 	if r.SchemaVersion != 1 && r.SchemaVersion != QualityReportSchemaVersion {
 		return fmt.Errorf("unsupported quality report version %d", r.SchemaVersion)
 	}
-	if r.RequestedStage != "deep" {
-		return fmt.Errorf("quality report stage is %q, want deep", r.RequestedStage)
+	if r.RequestedStage != "complete" {
+		return fmt.Errorf("quality report stage is %q, want complete", r.RequestedStage)
 	}
 	if err := validateQualityReportStages(r); err != nil {
 		return err
@@ -90,8 +90,8 @@ func (r QualityReport) ValidateDeep() error {
 }
 
 func validateQualityReportStages(r QualityReport) error {
-	if !contains(r.IncludedStages, "fast") || !contains(r.IncludedStages, "deep") {
-		return fmt.Errorf("quality report does not contain cumulative deep stages")
+	if !contains(r.IncludedStages, "fast") || !contains(r.IncludedStages, "complete") {
+		return fmt.Errorf("quality report does not contain cumulative complete stages")
 	}
 	return nil
 }

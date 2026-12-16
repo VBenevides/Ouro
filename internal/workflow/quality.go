@@ -245,7 +245,7 @@ func qualityRunPersistenceError(options QualityOptions, qualityResult *QualityRe
 }
 
 func containsQualityStage(stage string) bool {
-	return stage == "fast" || stage == "deep" || stage == "strict"
+	return stage == "fast" || stage == "complete"
 }
 
 func qualityPlanConfig(root string, provided config.Config) config.Config {
@@ -321,10 +321,8 @@ func qualityGateList(cfg config.Config, level string) config.GateList {
 	switch level {
 	case "fast":
 		return cfg.Quality.Fast
-	case "deep":
-		return cfg.Quality.Deep
-	case "strict":
-		return cfg.Quality.Strict
+	case "complete":
+		return cfg.Quality.Complete
 	default:
 		return config.GateList{}
 	}
@@ -358,7 +356,7 @@ func configureQualityCoverage(options QualityOptions, detections []languages.Det
 func resolveCompletedQualityPlan(plan quality.Plan, results []gates.Result) (quality.Plan, error) {
 	sonarComplete := false
 	for _, result := range results {
-		if result.Name == "sonar" && result.Level == "deep" && result.Category == "quality" && result.Tool == "sonar" &&
+		if result.Name == "sonar" && result.Level == "complete" && result.Category == "quality" && result.Tool == "sonar" &&
 			result.Fresh && !result.Stale &&
 			(result.Status == gates.Pass || result.Status == gates.Fail && strings.HasPrefix(result.Detail, "Sonar quality gate:")) {
 			sonarComplete = true
@@ -406,7 +404,18 @@ func executeQualityStages(ctx context.Context, options QualityOptions, stages []
 		return execution, fmt.Errorf("snapshot quality inputs before gates: %w", err)
 	}
 	execution.snapshotBefore = "sha256:" + before.Hash
-	mirror, err := ouroGit.NewQualityMirror(ctx, options.Root)
+	recovery, recoveryErr := ouroGit.RecoverQualityMirrors(options.Root, options.Config.Quality.ScratchDir)
+	if options.Progress != nil && (len(recovery.Removed) > 0 || recovery.BytesFreed > 0) {
+		_, _ = fmt.Fprintf(options.Progress, "Recovered %d abandoned quality input mirror(s), freed %d bytes\n", len(recovery.Removed), recovery.BytesFreed)
+	}
+	var recoveryResults []gates.Result
+	if recoveryErr != nil {
+		recoveryResults = append(recoveryResults, qualityErrorResult("quality-input-recovery", "fast", "system", false, recoveryErr))
+	}
+	for _, failure := range recovery.Failures {
+		recoveryResults = append(recoveryResults, qualityErrorResult("quality-input-recovery", "fast", "system", false, failure))
+	}
+	mirror, err := ouroGit.NewQualityMirrorIn(ctx, options.Root, options.Config.Quality.ScratchDir)
 	if err != nil {
 		return execution, fmt.Errorf("prepare non-ignored quality inputs: %w", err)
 	}
@@ -421,6 +430,7 @@ func executeQualityStages(ctx context.Context, options QualityOptions, stages []
 		execution.results, execution.unavailable = checkQualityReadiness(ctx, options, stages, plan)
 		execution.prerequisites = qualityPrerequisites(plan, execution.unavailable)
 	}
+	execution.results = append(execution.results, recoveryResults...)
 	executeFormattingStages(ctx, options, stages, runner, plan, &execution)
 	var executionErr error
 	for _, stage := range stages {
@@ -444,11 +454,22 @@ func qualityGateLogDir(options QualityOptions) string {
 	return filepath.Join(options.Root, ".ouro", "runs", options.RunID, "artifacts", "gate-output")
 }
 
+// stageSnapshot hashes project inputs once per gate batch. Gates execute in the
+// mirror, so root stays stable while a batch runs. An empty value makes each
+// gate report its own snapshot failure.
+func stageSnapshot(options QualityOptions, plan quality.Plan) string {
+	snapshot, err := ouroGit.SnapshotQualityInputs(options.Root, qualityDeclaredOutputs(plan)...)
+	if err != nil {
+		return ""
+	}
+	return snapshot.Hash
+}
+
 func executeFormattingStages(ctx context.Context, options QualityOptions, stages []qualityStageGates, runner process.ProgressRunner, plan quality.Plan, execution *qualityExecution) {
 	for index := range stages {
 		formatting, checks := splitFormattingGates(stages[index].selected, options.AutoFormat)
 		stages[index].selected = checks
-		execution.results = append(execution.results, gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options)}.Run(ctx, options.Root, formatting, false, qualityDeclaredOutputs(plan)...)...)
+		execution.results = append(execution.results, gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options), ProjectSnapshot: stageSnapshot(options, plan)}.Run(ctx, options.Root, formatting, false, qualityDeclaredOutputs(plan)...)...)
 		if err := execution.mirror.Sync(ctx); err != nil {
 			execution.results = append(execution.results, qualityErrorResult("quality-input-sync", "fast", "system", true, err))
 		}
@@ -456,14 +477,18 @@ func executeFormattingStages(ctx context.Context, options QualityOptions, stages
 }
 
 func executeQualityStage(ctx context.Context, options QualityOptions, stage qualityStageGates, coveragePath string, runner process.ProgressRunner, plan quality.Plan, execution *qualityExecution) ([]gates.Result, error) {
-	stageResults := gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options)}.Run(ctx, options.Root, stage.selected, stage.generic.Parallel, qualityDeclaredOutputs(plan)...)
+	limit := 0
+	if options.Config.Quality.MaxParallelGates != nil {
+		limit = *options.Config.Quality.MaxParallelGates
+	}
+	stageResults := gates.Executor{Runner: runner, Progress: options.Progress, WorkRoot: execution.mirror.Root, LogDir: qualityGateLogDir(options), MaxParallel: limit, ProjectSnapshot: stageSnapshot(options, plan)}.Run(ctx, options.Root, stage.selected, stage.generic.Parallel, qualityDeclaredOutputs(plan)...)
 	if err := execution.mirror.Sync(ctx); err != nil {
 		stageResults = append(stageResults, qualityErrorResult("quality-input-sync", stage.level, "system", true, err))
 	}
 	if hasSuccessfulCoverage(stageResults, coveragePath) {
 		execution.coverageReady = true
 	}
-	if stage.level != "deep" {
+	if stage.level != "complete" {
 		return stageResults, nil
 	}
 	return stageResults, runDeepQuality(ctx, options, runner, coveragePath, execution)
@@ -514,8 +539,8 @@ func runDeepQuality(ctx context.Context, options QualityOptions, runner process.
 
 func runCodeQLQuality(ctx context.Context, options QualityOptions, runner process.Runner, execution *qualityExecution) error {
 	codeQLConfig := options.Config.Quality.CodeQL
-	if reason := execution.unavailable[readinessKey("codeql", ".", "deep")]; reason != "" {
-		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "codeql", Level: "deep", Category: "security", Required: codeQLConfig.Required, ComponentRoot: ".", Tool: "codeql"}, reason))
+	if reason := execution.unavailable[readinessKey("codeql", ".", "complete")]; reason != "" {
+		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "codeql", Level: "complete", Category: "security", Required: codeQLConfig.Required, ComponentRoot: ".", Tool: "codeql"}, reason))
 		return nil
 	}
 	codeQLConfig.SourceRoot = execution.mirror.Root
@@ -523,7 +548,7 @@ func runCodeQLQuality(ctx context.Context, options QualityOptions, runner proces
 	outcome, runErr := gates.RunCodeQL(ctx, options.Root, codeQLConfig, runner, qualityDeclaredOutputs(execution.plan)...)
 	if runErr != nil {
 		if outcome.Result.Name == "" {
-			outcome.Result = qualityErrorResult("codeql", "deep", "security", options.Config.Quality.CodeQL.Required, runErr)
+			outcome.Result = qualityErrorResult("codeql", "complete", "security", options.Config.Quality.CodeQL.Required, runErr)
 		}
 		execution.results = append(execution.results, outcome.Result)
 		return runErr
@@ -535,8 +560,8 @@ func runCodeQLQuality(ctx context.Context, options QualityOptions, runner proces
 
 func runSonarQuality(ctx context.Context, options QualityOptions, runner process.Runner, coveragePath string, execution *qualityExecution) error {
 	sonarConfig := options.Config.Quality.Sonar
-	if reason := execution.unavailable[readinessKey("sonar", ".", "deep")]; reason != "" {
-		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "sonar", Level: "deep", Category: "quality", Required: sonarConfig.Required, ComponentRoot: ".", Tool: "sonar"}, reason))
+	if reason := execution.unavailable[readinessKey("sonar", ".", "complete")]; reason != "" {
+		execution.results = append(execution.results, unavailableQualityResult(gates.Gate{Name: "sonar", Level: "complete", Category: "quality", Required: sonarConfig.Required, ComponentRoot: ".", Tool: "sonar"}, reason))
 		return nil
 	}
 	if execution.coverageReady {
@@ -548,7 +573,7 @@ func runSonarQuality(ctx context.Context, options QualityOptions, runner process
 	outcome, runErr := gates.RunSonar(ctx, options.Root, sonarConfig, runner, nil, qualityDeclaredOutputs(execution.plan)...)
 	if runErr != nil {
 		if outcome.Result.Name == "" {
-			outcome.Result = qualityErrorResult("sonar", "deep", "quality", options.Config.Quality.Sonar.Required, runErr)
+			outcome.Result = qualityErrorResult("sonar", "complete", "quality", options.Config.Quality.Sonar.Required, runErr)
 		}
 		execution.results = append(execution.results, outcome.Result)
 		return runErr
@@ -585,7 +610,7 @@ func persistQualityFindings(options QualityOptions, source string, result gates.
 func finishQuality(options QualityOptions, execution qualityExecution, runErr error) (QualityResult, error) {
 	results := execution.results
 	gates.Sort(results)
-	status := qualityReportStatus(results, runErr)
+	status := plannedQualityReportStatus(options.Root, execution.plan, results, runErr)
 	fresh := true
 	for _, result := range results {
 		fresh = fresh && result.Fresh && !result.Stale
@@ -852,10 +877,8 @@ func qualityStageLevels(stage string) []string {
 	switch stage {
 	case "fast":
 		return []string{"fast"}
-	case "deep":
-		return []string{"fast", "deep"}
-	case "strict":
-		return []string{"fast", "deep", "strict"}
+	case "complete":
+		return []string{"fast", "complete"}
 	default:
 		return nil
 	}

@@ -1169,6 +1169,9 @@ func validRequirementSource(value RequirementSource) bool {
 	}
 }
 
+// legacyDeepProfile names the level that Ouro 0.2.0 renamed to complete.
+const legacyDeepProfile = "deep"
+
 func validProfile(profile ProfileIdentity) bool {
 	if profile.Version == "" {
 		return false
@@ -1177,10 +1180,11 @@ func validProfile(profile ProfileIdentity) bool {
 	switch profile.Name {
 	case "fast":
 		want = []string{"fast"}
-	case "deep":
-		want = []string{"fast", "deep"}
-	case "strict":
-		want = []string{"fast", "deep", "strict"}
+	case "complete":
+		want = []string{"fast", "complete"}
+	case legacyDeepProfile:
+		// Results stored before the deep level became complete stay readable.
+		want = []string{"fast", legacyDeepProfile}
 	default:
 		return false
 	}

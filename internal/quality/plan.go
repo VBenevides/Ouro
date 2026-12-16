@@ -70,7 +70,7 @@ func BuildPlan(ctx context.Context, options PlanOptions) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	detections, err := languages.Detect(root)
+	detections, omissions, err := languages.DetectWithOmissions(root)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -111,8 +111,20 @@ func BuildPlan(ctx context.Context, options PlanOptions) (Plan, error) {
 	}
 	addConfiguredLanguageGaps(options.Config.Languages, detectedLanguages, &state)
 	if len(plan.Components) == 0 {
+		for _, omission := range omissions {
+			componentRoot, err := relativeComponentRoot(root, omission.ComponentRoot)
+			if err != nil {
+				return Plan{}, err
+			}
+			files := "files"
+			if omission.Files == 1 {
+				files = "file"
+			}
+			state.addGap(CoverageGap{Code: "component-needs-more-evidence", Language: omission.Language, ComponentRoot: componentRoot,
+				Reason: fmt.Sprintf("Detected %d %s source %s in %q without a build manifest. Ouro needs a build manifest or at least two source files.", omission.Files, omission.Language, files, componentRoot)})
+		}
 		state.addGap(CoverageGap{Code: "no-language-components", Reason: "No supported or unsupported language component was detected."})
-		state.addNextStep(Action{Code: "add-language-evidence", Message: "Add a supported manifest or source files, or configure a generic quality gate."})
+		state.addNextStep(Action{Code: "add-language-evidence", Message: "Add a supported build manifest, at least two source files of one language, or configure a generic quality gate."})
 	}
 	if err := addCandidateGates(root, candidates, &plan, &state); err != nil {
 		return Plan{}, err
@@ -221,11 +233,6 @@ func applyInapplicableCandidate(planned *GatePlan, candidate languages.GateCandi
 		action := Action{Code: "add-test-suite", Message: fmt.Sprintf("Add or configure a %s test suite to include %s.", planned.Language, planned.Name)}
 		planned.NextSteps = append(planned.NextSteps, action)
 		state.addNextStep(action)
-	} else if strings.Contains(candidate.Reason, "Optional strict tool is not configured") {
-		state.addGap(CoverageGap{Code: "optional-tool-not-configured", Language: planned.Language, ComponentRoot: planned.ComponentRoot, Reason: fmt.Sprintf("Gate %s was omitted because its optional tool is not configured.", planned.Name)})
-		action := Action{Code: "configure-optional-tool", Message: fmt.Sprintf("Configure the optional tool for %s to include %s.", planned.Language, planned.Name)}
-		planned.NextSteps = append(planned.NextSteps, action)
-		state.addNextStep(action)
 	}
 }
 
@@ -274,7 +281,7 @@ func genericGatePlan(root, stage string, gate config.GateConfig, command []strin
 }
 
 func addAnalyzerGates(cfg config.Config, detections []languages.Detection, plan *Plan, state *plannerState) error {
-	if !state.stages["deep"] {
+	if !state.stages["complete"] {
 		return nil
 	}
 	if configuredCodeQL(cfg.Quality.CodeQL) {
@@ -313,10 +320,8 @@ func IncludedStages(profile string) ([]string, error) {
 	switch strings.ToLower(strings.TrimSpace(profile)) {
 	case "fast":
 		return []string{"fast"}, nil
-	case "deep":
-		return []string{"fast", "deep"}, nil
-	case "strict":
-		return []string{"fast", "deep", "strict"}, nil
+	case "complete":
+		return []string{"fast", "complete"}, nil
 	default:
 		return nil, fmt.Errorf("invalid quality profile %q", profile)
 	}
@@ -488,6 +493,11 @@ func (state *plannerState) resolveExecutable(base, componentRoot string) (string
 	if lookup == nil {
 		lookup = exec.LookPath
 	}
+	expanded, err := process.ExpandConfiguredPath(base, state.root)
+	if err != nil {
+		return "", err
+	}
+	base = expanded
 	candidate := base
 	if (filepath.IsAbs(base) || strings.ContainsAny(base, `/\\`)) && !filepath.IsAbs(candidate) {
 		candidate = filepath.Join(componentRoot, candidate)
@@ -542,7 +552,7 @@ func (state *plannerState) probeReadiness(base, resolved string, result readines
 func (state *plannerState) addCodeQL(plan *Plan, cfg config.CodeQLConfig, detections []languages.Detection) error {
 	gate := GatePlan{
 		Name:              "codeql",
-		Stage:             "deep",
+		Stage:             "complete",
 		Category:          "security",
 		Applicability:     Applicable,
 		Readiness:         NotChecked,
@@ -592,19 +602,24 @@ func (state *plannerState) addCodeQL(plan *Plan, cfg config.CodeQLConfig, detect
 
 func (state *plannerState) assessCodeQLLanguages(value string, detections []languages.Detection) {
 	matched := false
-	for _, language := range strings.Split(value, ",") {
-		language = strings.ToLower(strings.TrimSpace(language))
-		if language == "typescript" {
-			language = "javascript"
+	for _, configured := range strings.Split(value, ",") {
+		language := strings.ToLower(strings.TrimSpace(configured))
+		if language == "" {
+			continue
 		}
-		for _, detection := range detections {
-			if detection.Supported && (detection.Language == language || language == "javascript" && detection.Language == "typescript") {
-				matched = true
-			}
-		}
-		if !supportedCodeQLLanguage(language) {
+		name, ok := normalizeCodeQLLanguage(language)
+		if !ok {
 			state.addNextStep(Action{Code: "review-codeql-language", Message: fmt.Sprintf("Review CodeQL language %q; it is not covered by an Ouro language profile.", language)})
 			state.addGap(CoverageGap{Code: "unsupported-codeql-language", Language: language, Reason: fmt.Sprintf("CodeQL language %q is not covered by an Ouro language profile.", language)})
+			continue
+		}
+		for _, detection := range detections {
+			if !detection.Supported {
+				continue
+			}
+			if detected, ok := CodeQLLanguageName(detection.Language); ok && detected == name {
+				matched = true
+			}
 		}
 	}
 	if !matched {
@@ -615,7 +630,7 @@ func (state *plannerState) assessCodeQLLanguages(value string, detections []lang
 func (state *plannerState) addSonar(plan *Plan, cfg config.SonarConfig) error {
 	gate := GatePlan{
 		Name:              "sonar",
-		Stage:             "deep",
+		Stage:             "complete",
 		Category:          "quality",
 		Applicability:     Applicable,
 		Readiness:         Missing,
@@ -763,14 +778,15 @@ func configurationIdentity(cfg config.Config) (ConfigurationIdentity, error) {
 	input := map[string]any{
 		"configuration_version": cfg.Version,
 		"quality": map[string]any{
-			"schema_version": config.QualitySchemaVersion,
-			"policy_mode":    cfg.EffectiveQualityPolicy(),
-			"profile":        cfg.Quality.Profile,
-			"timeouts":       cfg.Quality.Timeouts,
-			"fast":           sanitizedGateList(cfg.Quality.Fast),
-			"deep":           sanitizedGateList(cfg.Quality.Deep),
-			"strict":         sanitizedGateList(cfg.Quality.Strict),
-			"codeql":         cfg.Quality.CodeQL,
+			"schema_version":     config.QualitySchemaVersion,
+			"policy_mode":        cfg.EffectiveQualityPolicy(),
+			"profile":            cfg.Quality.Profile,
+			"timeouts":           cfg.Quality.Timeouts,
+			"max_parallel_gates": cfg.Quality.MaxParallelGates,
+			"scratch_dir":        cfg.Quality.ScratchDir,
+			"fast":               sanitizedGateList(cfg.Quality.Fast),
+			"complete":           sanitizedGateList(cfg.Quality.Complete),
+			"codeql":             cfg.Quality.CodeQL,
 			"sonar": map[string]any{
 				"timeout":    cfg.Quality.Sonar.Timeout,
 				"executable": cfg.Quality.Sonar.Executable, "enabled": cfg.Quality.Sonar.Enabled,
@@ -804,10 +820,8 @@ func genericGateList(cfg config.Config, stage string) config.GateList {
 	switch stage {
 	case "fast":
 		return cfg.Quality.Fast
-	case "deep":
-		return cfg.Quality.Deep
-	case "strict":
-		return cfg.Quality.Strict
+	case "complete":
+		return cfg.Quality.Complete
 	default:
 		return config.GateList{}
 	}
@@ -989,10 +1003,6 @@ func configuredSonar(cfg config.SonarConfig) bool {
 }
 
 func supportedCodeQLLanguage(language string) bool {
-	switch language {
-	case "go", "python", "javascript", "typescript", "rust":
-		return true
-	default:
-		return false
-	}
+	_, supported := normalizeCodeQLLanguage(language)
+	return supported
 }
