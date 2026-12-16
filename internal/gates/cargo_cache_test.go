@@ -58,12 +58,15 @@ func TestCargoTargetOverridesAndFailuresAreVisible(t *testing.T) {
 	if result.Status != Error || !strings.Contains(result.Detail, "Cargo target directory") {
 		t.Fatalf("invalid cache result=%+v", result)
 	}
-	if err := os.Chmod(root, 0o500); err != nil {
+	// A read-only project root must fail before any Cargo cache directory exists.
+	// The cache of an earlier sub-case would stay writable, so use a fresh root.
+	readOnly := t.TempDir()
+	if err := os.Chmod(readOnly, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.Chmod(root, 0o700) }()
+	defer func() { _ = os.Chmod(readOnly, 0o700) }()
 	if os.Geteuid() != 0 {
-		result = (Executor{Runner: &inspectingRunner{}}).Run(context.Background(), root, []Gate{cargoGate(nil)}, false)[0]
+		result = (Executor{Runner: &inspectingRunner{}}).Run(context.Background(), readOnly, []Gate{cargoGate(nil)}, false)[0]
 		if result.Status != Error || !strings.Contains(result.Detail, "Cargo target directory") {
 			t.Fatalf("read-only cache result=%+v", result)
 		}
