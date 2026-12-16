@@ -98,6 +98,14 @@ gate when the project does not configure the tool that the gate needs.
 | C# | `.cs`, `.csproj`, `.sln` | Ouro targets the single solution or project in the folder. Two solutions in one folder skip the gates. |
 | Java | `.java`, `pom.xml`, `build.gradle` | Ouro uses `mvnw` or `gradlew` when present. Spotless, Checkstyle, PMD, SpotBugs, PIT, and Dependency-Check run only when the build file names them. |
 
+Ouro creates a component from a build manifest or from at least two source
+files of the same language. One source file without a manifest is a stray file
+and does not create a component. For C and C++, `compile_commands.json` is not
+detection evidence: the `c-tidy` and `cpp-tidy` gates use it only after the
+component exists. When no component is detected, `--plan` reports
+`no-language-components` and, for each source set below this threshold,
+`component-needs-more-evidence` with the language, root, and file count.
+
 ### Missing tools
 
 Before `ouro quality` runs any gate, it checks that each tool for a detected language
@@ -125,8 +133,9 @@ Ouro installs pinned versions. `golangci-lint`, `ruff`, and `gremlins`
 come as release archives. Ouro downloads each archive over HTTPS and checks its SHA-256
 against `internal/provision/tools.lock.json`. A mismatch stops the install and leaves no
 file. `govulncheck` builds from source with `go`, and `pip-audit` installs with `python3`.
-Ouro does not install language toolchains, project dependencies, CodeQL, or Sonar.
-You configure CodeQL and Sonar yourself.
+Ouro does not install language toolchains, build tools such as `mvn` or
+`gradle`, other analyzers such as `cppcheck` or `clang-tidy`, project
+dependencies, CodeQL, or Sonar. You configure them yourself.
 
 ### Gates by level
 
@@ -145,6 +154,28 @@ A language with no standard race tool has no race gate.
 | Java | `java-format`, `java-build`, `java-checkstyle`, `java-pmd`, `java-spotbugs`, `java-test` | `java-dependency-audit`, `java-mutation` |
 
 CodeQL and Sonar run in `complete`. You configure both yourself. Ouro never installs them.
+
+### Project-defined gates
+
+When the repository has no standard build or Ouro does not model the tool, add a
+generic gate under the stage list in `.ouro/config.yaml`:
+
+```yaml
+quality:
+  fast:
+    commands:
+      - name: c-syntax
+        command: ["gcc", "-fsyntax-only", "hello.c"]
+        required: true
+        timeout: 2m
+```
+
+The key is `commands`. Each item takes `name`, `command` (or `run`), and optional
+`required`, `timeout`, `mode`, and `category`. Generic gates appear in `--plan`
+and run even when no language component is detected, so a project without a
+standard build can still have a deterministic check. Configure them only to run
+the checks the project really needs. Do not use them to bypass, weaken, or hide
+existing gates.
 
 `ouro quality --plan` reports discovered components, selected checks,
 requirements, executable readiness, omissions, and unsupported languages. It

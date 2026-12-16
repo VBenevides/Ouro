@@ -1,6 +1,6 @@
 ---
 name: ouro-quality
-description: Run and remediate the Ouro quality gate, and group older run directories with ouro runs group.
+description: Run and remediate the Ouro quality gate, initialize a project, install missing analyzers, and group older run directories with ouro runs group.
 disable-model-invocation: true
 ---
 
@@ -9,59 +9,166 @@ disable-model-invocation: true
 The active agent owns source edits, tools, permissions, and commits. Ouro only
 runs the deterministic quality gate and returns evidence.
 
-## Available flows
+## Use Ouro
 
-- **Initialize:** If configuration is absent, run `ouro init --root "$PWD"`.
-  Use `--level fast|complete` only when a specific profile is requested.
-  Do not refresh existing configuration or change gate policy just to obtain a pass.
-- **Inspect readiness:** Run `ouro quality --root "$PWD" --plan --json`.
-  Use `ouro doctor --root "$PWD" --json` for configuration and tool diagnostics.
-  Neither command proves that project gates pass.
-- **Languages:** Ouro supports Go, Rust, Python, JavaScript, TypeScript, C, C++,
-  C#, and Java. A gate is skipped, not failed, when the project does not
-  configure its tool. `ouro quality --plan` shows each skip and its reason.
-- **Assess:** Run quality, inspect that run's artifacts, and report the result.
-  An assessment request alone does not authorize source changes or commits.
-- **Remediate and reverify:** When asked to fix failures, validate findings against
-  the source, make the smallest correct changes, then run quality again.
+Verify the executable first. Ouro must be available as `ouro` on `PATH` or
+through `OURO_BIN`:
+
+```sh
+if [ -n "${OURO_BIN:-}" ]; then test -x "$OURO_BIN"; else command -v ouro; fi
+"${OURO_BIN:-ouro}" version
+```
+
+Run the quality gate with structured output:
+
+```sh
+"${OURO_BIN:-ouro}" quality --root "$PWD" --json
+```
+
+Without `--stage` or `quality.profile`, Ouro runs `fast`. Use `--stage fast` or
+`--stage complete` when a specific profile is required. Read the JSON fields
+`status`, `run_path`, `result_path`, the aggregate `result`, and `summary`.
+Inspect the returned `run_path` for per-gate results and diagnostics. Do not use
+a mutable shared report path or infer a pass from free-form output. Preserve the
+run path and summary in the handoff.
+
+`PASS` and `PASS_WITH_WARNINGS` exit zero. Only `PASS`, together with inspection
+of the per-gate results, satisfies a request to make the quality gate pass.
+`PASS_WITH_WARNINGS` is not a pass. `FAIL`, `BLOCKED`, `NOT_CONFIGURED`,
+`STALE`, `ERROR`, and `CANCELLED` exit nonzero. Inspect the structured status,
+not only the exit code.
+
+An assessment request alone does not authorize source changes or commits.
+
+Available flows:
+
+- **Inspect readiness:** run `ouro quality --root "$PWD" --plan --json`.
+  Use `ouro doctor --root "$PWD" --json` for configuration and tool
+  diagnostics. Neither command proves that project gates pass.
+- **Assess:** run quality, inspect that run's artifacts, and report the result.
+- **Remediate and reverify:** when asked to fix failures, validate findings
+  against the source, make the smallest correct change, then run quality again.
   Preserve the requested profile, gates, thresholds, and exclusions.
-- **Repair prerequisites:** Missing tools and service failures are distinct from
+- **Repair prerequisites:** missing tools and service failures are distinct from
   code findings. Do not report unavailable analyzers as passed. After repair, run
-  quality again. For services, use `ouro services`; inspect `ouro help COMMAND` for
-  arguments. Destructive or service-lifecycle actions still require the host's permissions.
-- **Missing tools:** `ouro quality` exits with exit code 10 when a needed tool is
-  absent, and it runs no gate. The message lists each missing tool and its gates.
-  Exit code 1 means a gate failed. Exit code 2 means a usage error.
-  1. Run `ouro quality --plan` to see all missing tools without a run.
-  2. Ask the user which option to use. Do not pick one without approval.
-  3. `--install-missing` installs only tools that Ouro can install, then runs. Ouro
-     installs `golangci-lint`, `ruff`, `gremlins`, `govulncheck`, and `pip-audit`
-     into `~/.ouro/tools`, which all projects share. It uses `<project>/.ouro/tools`
-     when `~/.ouro/tools` is not writable. A tool on `PATH` always wins. Ouro checks
-     the SHA-256 of each downloaded archive against `internal/provision/tools.lock.json`. A failed install exits with code 1 and
-     runs no gate. Report the failure. Do not install the tool by another route.
-  4. `--skip-missing` runs the gates that can run. A skipped required gate gives
-     `BLOCKED`, which is not a pass. Report each skipped gate.
-  5. Use only one of the two flags. Neither works with `--plan` or `--item`.
-  Ouro never installs CodeQL, Sonar, language toolchains (`go`, `python3`, `cargo`,
-  `node`, `dotnet`, `java`, `cmake`), or project dependencies. For those tools and
-  for `mypy`, `eslint`, `cppcheck`, and similar, the message gives guidance. Tell the
-  user to install them, then run quality again.
-- **Group older runs:** When artifact moves are authorized, use `ouro runs group`.
-  Preview the moves with `--dry-run`. Preserve the newest runs with `--keep`.
+  quality again. For services, use `ouro services`; inspect `ouro help COMMAND`
+  for arguments. Destructive or service-lifecycle actions still require the
+  host's permissions.
+- **Group older runs:** when artifact moves are authorized, use
+  `ouro runs group`. Preview the moves with `--dry-run`. Preserve the newest runs
+  with `--keep`.
 
-`PASS_WITH_WARNINGS` does not count as a pass, even though Ouro exits zero.
-Only `PASS`, together with inspection of the per-gate results, satisfies a
-request to make the quality gate pass. When remediation is authorized, the
-agent MUST continue investigating and fixing warnings, then run Ouro quality
-again until the result is `PASS` or a concrete blocker prevents further work.
-Do not stop at `PASS_WITH_WARNINGS`, suppress warnings, weaken gates, or retry
-unchanged failures indefinitely. Assessment-only requests still do not authorize
-edits: report the warnings and state explicitly that the result is not a pass.
+## Initialize
+
+Ouro reads `.ouro/config.yaml` from the target repository. Check for the file
+before running quality:
+
+```sh
+test -f "$PWD/.ouro/config.yaml" || "${OURO_BIN:-ouro}" init --root "$PWD"
+```
+
+`ouro init` detects language components and external tools. It selects the
+`fast` profile by default, even when CodeQL or SonarQube is available. Add
+`--level fast` or `--level complete` only when a specific profile is requested.
+
+Use `--force` only when the tool environment changed, for example after
+installing CodeQL or exporting `SONAR_HOST_URL` and `SONAR_TOKEN`. It refreshes
+detected integrations and keeps explicit settings.
+
+Do not overwrite an invalid existing configuration. Report the load error and
+stop. Do not refresh configuration or change the profile merely to obtain a
+pass.
+
+## When Ouro detects no component
+
+Ouro plans gates from components. A component needs one of these inputs:
+
+- A build manifest in the component root, such as `go.mod`, `Cargo.toml`,
+  `pyproject.toml`, `package.json`, `CMakeLists.txt`, `pom.xml`, `build.gradle`,
+  or a single `.sln` or `.csproj`.
+- At least two source files of the same language in the component root.
+
+One source file without a manifest is a stray file. Ouro does not create a
+component from it.
+
+Read the plan to see the cause:
+
+```sh
+"${OURO_BIN:-ouro}" quality --root "$PWD" --plan --json
+```
+
+- `no-language-components`: no component was detected at all.
+- `component-needs-more-evidence`: one source set was dropped by the threshold.
+  The gap names the language, the root, and the file count.
+- `unsupported-language`: Ouro detected a language it has no profile for.
+- `configured-language-not-detected`: the configuration names a language that
+  the tree does not evidence.
+
+When configuration changes are authorized, use the smallest real fix:
+
+1. Add the build manifest that the project actually uses. Do not create a
+   manifest only to obtain a pass.
+2. Add a second source file only when the project really has one.
+3. For a repository without a standard build, configure a project-defined gate.
+   See the next section.
+
+Report the remaining scope gap. Never claim coverage for a language that stays
+undetected. A project with no component produces `NOT_CONFIGURED`, which is not
+a pass. Do not describe the quality gate as passed or blocked by code.
+
+## Project-defined gates
+
+When the repository has no standard build or Ouro does not model the tool,
+declare the real check in `.ouro/config.yaml` under the stage list:
+
+```yaml
+quality:
+  fast:
+    commands:
+      - name: c-syntax
+        command: ["gcc", "-fsyntax-only", "hello.c"]
+        required: true
+        timeout: 2m
+```
+
+The key is `commands`. Each item takes `name`, `command` (or `run`), and optional
+`required`, `timeout`, `mode`, and `category`. Generic gates appear in `--plan`
+and run even when no language component is detected.
+
+Configure them only to make the project's real checks deterministic. Never use
+them to bypass, weaken, or hide existing gates.
+
+## Install missing tools
+
+`ouro quality` exits with exit code 10 when a needed tool is absent, and it runs no
+gate. Exit code 1 means a gate failed. Exit code 2 means a usage error. The
+message lists each missing tool and its gates. `--plan` reports the same missing
+tools without a run.
+
+1. Run `"${OURO_BIN:-ouro}" quality --root "$PWD" --plan --json` to see every
+   missing tool.
+2. Ask the user which option to use. Do not choose without approval.
+3. `--install-missing` installs only the tools that Ouro can install:
+   `golangci-lint`, `ruff`, `gremlins`, `govulncheck`, and `pip-audit`. It uses
+   `~/.ouro/tools`, or `<project>/.ouro/tools` when the home directory is not
+   writable. All projects share `~/.ouro/tools`. A tool on `PATH` wins. Ouro
+   checks the SHA-256 of each downloaded archive against
+   `internal/provision/tools.lock.json`. A failed install exits with code 1 and
+   runs no gate. Report the failure. Do not install the tool by another route.
+4. `--skip-missing` runs the gates that can run. A skipped required gate gives
+   `BLOCKED`, which is not a pass. Report each skipped gate.
+5. Use only one of the two flags. Neither works with `--plan` or `--item`.
+
+Ouro never installs CodeQL, Sonar, language toolchains (`go`, `python3`,
+`cargo`, `node`, `dotnet`, `java`, `cmake`), build tools (`mvn`, `gradle`), or
+other analyzers (`cppcheck`, `clang-tidy`, `mypy`, `eslint`) and project
+dependencies. For those, the message gives guidance. Install the tool, then run
+quality again.
 
 ## Quality → fix → quality
 
-1. Verify the local executable and initialize only if configuration is absent.
+1. Verify the executable and initialize only if configuration is absent (see
+   Initialize).
 2. Run the configured quality profile, or the explicitly requested `--stage`,
    with `--json`. For a single-item task, use `--item NAME` instead of running
    the entire profile (see below).
@@ -171,13 +278,9 @@ The target host must provide the compiled `ouro` executable as `ouro` on `PATH`
 or through `OURO_BIN=/absolute/path/to/ouro`. Never build, search, clone, or
 install the source repository as a runtime fallback.
 
-If `.ouro/config.yaml` is absent, initialize the target project:
-
-```sh
-"${OURO_BIN:-ouro}" init --root "$PWD"
-```
-
-Do not overwrite an invalid existing configuration. Report the error and stop.
+If `.ouro/config.yaml` is absent, initialize the target project as described in
+Initialize. Do not overwrite an invalid existing configuration. Report the error
+and stop.
 
 ## Artifact boundary
 
@@ -231,27 +334,3 @@ Do not run multiple grouping commands concurrently.
 After grouping, inspect the group folders for moved artifacts instead of assuming their previous paths still exist.
 Stored paths in `result.json` remain unchanged.
 Ouro includes grouped runs in history, baseline selection, artifact retention, and run numbering.
-
-## Run and consume quality
-
-Verify the executable, then run structured quality output:
-
-```sh
-if [ -n "${OURO_BIN:-}" ]; then test -x "$OURO_BIN"; else command -v ouro; fi
-"${OURO_BIN:-ouro}" version
-"${OURO_BIN:-ouro}" quality --root "$PWD" --json
-```
-
-Without `--stage` or `quality.profile`, Ouro runs `fast`. Use `--stage fast`
-or `--stage complete` when a specific profile is required. Use `--plan --json` to inspect readiness without running gates.
-
-Consume the JSON fields `status`, `run_path`, `result_path`, the aggregate
-`result`, and `summary`. Inspect the returned `run_path` for detailed gate
-results. Do not use a mutable shared report path or infer a pass from free-form
-output.
-
-`PASS` and `PASS_WITH_WARNINGS` exit zero, but only `PASS` counts as a pass.
-`FAIL`, `BLOCKED`, `NOT_CONFIGURED`, `STALE`, `ERROR`, and `CANCELLED` exit
-nonzero. Inspect the structured status, not just the exit code. Warnings require
-continued remediation when authorized, not a success claim. Preserve the run
-path and summary in the handoff.
