@@ -81,7 +81,7 @@ func (e Executor) prepareAdvisoryDatabase(ctx context.Context, root string, sele
 	if timeout <= 0 {
 		timeout = (config.QualityConfig{}).TimeoutForLevel(audits[0].Level)
 	}
-	result := runner.Run(ctx, process.Command{Executable: executable, Args: []string{"audit", "--db", state.database, "fetch"}, Label: "advisory database fetch", Dir: dir, Environment: gateEnvironment(nil), ClearEnv: true, Timeout: timeout, Progress: e.Progress})
+	result := runner.Run(ctx, process.Command{Executable: executable, Args: []string{"audit", "--db", state.database, "update-db"}, Label: "advisory database update", Dir: dir, Environment: gateEnvironment(nil), ClearEnv: true, Timeout: timeout, Progress: e.Progress})
 	if result.Status != process.StatusPass {
 		detail := result.Err
 		if detail == "" {
@@ -98,7 +98,27 @@ func (e Executor) prepareAdvisoryDatabase(ctx context.Context, root string, sele
 	return state
 }
 
-func advisoryCommandArguments(arguments []string, database string) []string {
+// advisoryLockfile returns the nearest Cargo.lock from the component directory
+// up to the project root. A component without a lock otherwise fails with
+// "Couldn't load Cargo.lock" even when the workspace root has one.
+func advisoryLockfile(root, dir string) string {
+	root, dir = filepath.Clean(root), filepath.Clean(dir)
+	relative, err := filepath.Rel(root, dir)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	for current := dir; ; current = filepath.Dir(current) {
+		lockfile := filepath.Join(current, "Cargo.lock")
+		if info, err := os.Stat(lockfile); err == nil && !info.IsDir() {
+			return lockfile
+		}
+		if current == root {
+			return ""
+		}
+	}
+}
+
+func advisoryCommandArguments(arguments []string, database, root, dir string) []string {
 	if len(arguments) == 0 || arguments[0] != "audit" {
 		return arguments
 	}
@@ -106,5 +126,11 @@ func advisoryCommandArguments(arguments []string, database string) []string {
 	if !hasCommandFlag(arguments, "--no-fetch") {
 		result = append(result, "--no-fetch")
 	}
-	return append(result, arguments[1:]...)
+	result = append(result, arguments[1:]...)
+	if !hasCommandFlag(arguments, "--file") {
+		if lockfile := advisoryLockfile(root, dir); lockfile != "" {
+			result = append(result, "--file", lockfile)
+		}
+	}
+	return result
 }

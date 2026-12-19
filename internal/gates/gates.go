@@ -203,7 +203,11 @@ func (e Executor) run(ctx context.Context, root string, gate Gate, declaredOutpu
 			}
 			return finish()
 		}
-		command.Args = advisoryCommandArguments(command.Args, e.advisory.database)
+		advisoryRoot := root
+		if e.WorkRoot != "" {
+			advisoryRoot = e.WorkRoot
+		}
+		command.Args = advisoryCommandArguments(command.Args, e.advisory.database, advisoryRoot, dir)
 	}
 	if local != "" && e.WorkRoot != "" {
 		relative, _ := filepath.Rel(root, local)

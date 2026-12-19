@@ -23,7 +23,7 @@ func (r *advisoryRunner) Run(_ context.Context, command process.Command) process
 	defer r.mu.Unlock()
 	r.commands = append(r.commands, append([]string{command.Executable}, command.Args...))
 	r.home = append(r.home, command.Environment["HOME"])
-	if len(command.Args) > 3 && command.Args[3] == "fetch" {
+	if len(command.Args) > 3 && command.Args[3] == "update-db" {
 		if r.fetch.Status != "" {
 			return r.fetch
 		}
@@ -41,14 +41,14 @@ func auditGate(name string, arguments ...string) Gate {
 func fetchCount(commands [][]string) int {
 	count := 0
 	for _, command := range commands {
-		if len(command) > 4 && command[4] == "fetch" {
+		if len(command) > 4 && command[4] == "update-db" {
 			count++
 		}
 	}
 	return count
 }
 
-func TestAdvisoryDatabaseFetchesOncePerComponentSet(t *testing.T) {
+func TestAdvisoryDatabaseUpdatesOncePerComponentSet(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		gates []Gate
@@ -62,7 +62,7 @@ func TestAdvisoryDatabaseFetchesOncePerComponentSet(t *testing.T) {
 			}
 			database := filepath.Join(root, ".ouro", "quality", "advisory-db")
 			for _, command := range runner.commands {
-				if len(command) > 3 && command[len(command)-1] != "fetch" && (command[2] != "--db" || command[3] != database || !strings.Contains(strings.Join(command, " "), "--no-fetch")) {
+				if len(command) > 3 && command[len(command)-1] != "update-db" && (command[2] != "--db" || command[3] != database || !strings.Contains(strings.Join(command, " "), "--no-fetch")) {
 					t.Fatalf("audit does not use shared database: %v", command)
 				}
 			}
@@ -110,6 +110,29 @@ func TestAdvisoryOfflineMissingAndFetchFailuresAreExplicit(t *testing.T) {
 	}
 	if fetchCount(failing.commands) != 1 || len(failing.commands) != 1 {
 		t.Fatalf("failed fetch repeated or ran audits: %v", failing.commands)
+	}
+}
+
+func TestAdvisoryUsesNearestWorkspaceLockfile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Cargo.lock"), []byte("version = 4\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	component := filepath.Join(root, "crates", "one")
+	if err := os.MkdirAll(component, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner := &advisoryRunner{}
+	gate := auditGate("managed")
+	gate.Dir = component
+	(Executor{Runner: runner}).Run(context.Background(), root, []Gate{gate}, false)
+	if len(runner.commands) != 2 {
+		t.Fatalf("commands=%v", runner.commands)
+	}
+	got := strings.Join(runner.commands[1], " ")
+	want := filepath.Join(root, "Cargo.lock")
+	if !strings.Contains(got, "--file "+want) {
+		t.Fatalf("audit did not use workspace lockfile: %v", runner.commands[1])
 	}
 }
 
